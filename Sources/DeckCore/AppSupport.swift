@@ -28,7 +28,8 @@ public final class DeckWorkbenchStore {
             prompt: promptInput,
             notes: notesInput,
             guidePurpose: "探索方針を定義",
-            outputFormat: "markdown"
+            outputFormat: "markdown",
+            deckKind: .schema
         )
         decks.insert(deck, at: 0)
         deckNameInput = ""
@@ -39,7 +40,8 @@ public final class DeckWorkbenchStore {
     public func upsertActiveDeck(
         title: String,
         prompt: String,
-        notes: String
+        notes: String,
+        kind: Deck.DeckKind
     ) {
         let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -51,7 +53,8 @@ public final class DeckWorkbenchStore {
                 prompt: normalizedPrompt,
                 notes: notes,
                 guidePurpose: "探索方針を定義",
-                outputFormat: "markdown"
+                outputFormat: "markdown",
+                deckKind: kind
             )
             decks = [deck]
             return
@@ -62,6 +65,7 @@ public final class DeckWorkbenchStore {
         deck.title = normalizedTitle
         deck.prompt = normalizedPrompt
         deck.notes = notes
+        deck.kind = kind
         if oldTitle != normalizedTitle {
             deck.deckID = Deck.makeDeckID(title: normalizedTitle)
         }

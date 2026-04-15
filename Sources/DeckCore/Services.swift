@@ -24,9 +24,11 @@ public struct DeckFactory: Sendable {
         prompt: String,
         notes: String,
         guidePurpose: String,
-        outputFormat: String
+        outputFormat: String,
+        deckKind: Deck.DeckKind = .schema
     ) -> Deck {
         Deck(
+            kind: deckKind,
             title: title,
             prompt: prompt,
             notes: notes,
@@ -63,6 +65,7 @@ public struct TransferDocumentBuilder: Sendable {
         ## Active Deck
         - Title: \(deck.title)
         - Deck ID: \(deck.deckID)
+        - Kind: \(deck.kind.rawValue)
         - Prompt: \(deck.prompt)
         - Notes: \(deck.notes)
         - Guide: \(deck.guide.id) -> \(deck.guide.purpose)

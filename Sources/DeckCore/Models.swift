@@ -46,8 +46,14 @@ public struct DeckGenerable: Codable, Sendable {
 }
 
 public struct Deck: Codable, Sendable, Identifiable {
+    public enum DeckKind: String, Codable, Sendable, CaseIterable {
+        case schema
+        case structured
+    }
+
     public let id: UUID
     public var deckID: String
+    public var kind: DeckKind
     public var title: String
     public var prompt: String
     public var notes: String
@@ -58,6 +64,7 @@ public struct Deck: Codable, Sendable, Identifiable {
     public init(
         id: UUID = UUID(),
         deckID: String? = nil,
+        kind: DeckKind = .schema,
         title: String,
         prompt: String,
         notes: String,
@@ -67,12 +74,38 @@ public struct Deck: Codable, Sendable, Identifiable {
     ) {
         self.id = id
         self.deckID = deckID ?? Self.makeDeckID(title: title)
+        self.kind = kind
         self.title = title
         self.prompt = prompt
         self.notes = notes
         self.guide = guide
         self.generable = generable
         self.createdAt = createdAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case deckID
+        case kind
+        case title
+        case prompt
+        case notes
+        case guide
+        case generable
+        case createdAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        deckID = try container.decode(String.self, forKey: .deckID)
+        kind = try container.decodeIfPresent(DeckKind.self, forKey: .kind) ?? .schema
+        title = try container.decode(String.self, forKey: .title)
+        prompt = try container.decode(String.self, forKey: .prompt)
+        notes = try container.decode(String.self, forKey: .notes)
+        guide = try container.decode(DeckGuide.self, forKey: .guide)
+        generable = try container.decode(DeckGenerable.self, forKey: .generable)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
     }
 
     public static func makeDeckID(title: String) -> String {
