@@ -1,0 +1,23 @@
+# SwiftPM
+.build/
+.swiftpm/
+Package.resolved
+
+# Xcode / Apple build artifacts
+DerivedData/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# App bundles and binaries
+dist/
+*.app
+*.dSYM
+
+# macOS
+.DS_Store
+
+# Logs / temp
+*.log
+*.tmp
