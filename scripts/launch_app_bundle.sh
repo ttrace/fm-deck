@@ -12,30 +12,31 @@ TARGET_TRIPLE="arm64-apple-macosx26.0"
 
 cd "$ROOT_DIR"
 
-echo "[1/4] Building $PRODUCT_NAME with Xcode toolchain..."
-swift build --configuration release --build-system xcode --triple "$TARGET_TRIPLE" --product "$PRODUCT_NAME"
+echo "[1/4] Building $PRODUCT_NAME for arm64 only..."
+swift build --configuration release --triple "$TARGET_TRIPLE" --product "$PRODUCT_NAME"
 
-EXECUTABLE_PATH_XCODE="$BUILD_DIR/apple/Products/Release/$PRODUCT_NAME"
-EXECUTABLE_PATH_NATIVE="$BUILD_DIR/arm64-apple-macosx/release/$PRODUCT_NAME"
+EXECUTABLE_PATH_CANDIDATES=(
+  "$BUILD_DIR/$TARGET_TRIPLE/release/$PRODUCT_NAME"
+  "$BUILD_DIR/arm64-apple-macosx/release/$PRODUCT_NAME"
+)
 
-if [[ -f "$EXECUTABLE_PATH_XCODE" ]]; then
-  EXECUTABLE_PATH="$EXECUTABLE_PATH_XCODE"
-elif [[ -f "$EXECUTABLE_PATH_NATIVE" ]]; then
-  EXECUTABLE_PATH="$EXECUTABLE_PATH_NATIVE"
-else
-  echo "error: executable not found in either path:" >&2
-  echo "  - $EXECUTABLE_PATH_XCODE" >&2
-  echo "  - $EXECUTABLE_PATH_NATIVE" >&2
+EXECUTABLE_PATH=""
+for candidate in "${EXECUTABLE_PATH_CANDIDATES[@]}"; do
+  if [[ -f "$candidate" ]]; then
+    EXECUTABLE_PATH="$candidate"
+    break
+  fi
+done
+
+if [[ -z "$EXECUTABLE_PATH" ]]; then
+  echo "error: executable not found in expected arm64 build paths:" >&2
+  for candidate in "${EXECUTABLE_PATH_CANDIDATES[@]}"; do
+    echo "  - $candidate" >&2
+  done
   exit 1
 fi
 
 ARCHS="$(lipo -archs "$EXECUTABLE_PATH")"
-if [[ "$ARCHS" == *"x86_64"* ]]; then
-  THIN_PATH="$BUILD_DIR/$PRODUCT_NAME.arm64"
-  lipo "$EXECUTABLE_PATH" -thin arm64 -output "$THIN_PATH"
-  EXECUTABLE_PATH="$THIN_PATH"
-  ARCHS="$(lipo -archs "$EXECUTABLE_PATH")"
-fi
 if [[ "$ARCHS" != "arm64" ]]; then
   echo "error: expected arm64-only binary, got: $ARCHS" >&2
   exit 1
@@ -88,5 +89,5 @@ echo "[4/4] Ad-hoc signing bundle..."
 codesign --force --deep --sign - "$APP_DIR"
 
 echo "Done: $APP_DIR"
-
-echo "Launch with: open \"$APP_DIR\""
+echo "Launching app bundle..."
+open "$APP_DIR"

@@ -26,7 +26,7 @@ Apple Intelligence Foundation Models の普及と開発支援を目的とした�
 swift build
 ```
 
-### 1.1) Build macOS app bundle with Xcode toolchain
+### 1.1) Build macOS app bundle (arm64 only)
 ```bash
 ./scripts/launch_app_bundle.sh
 open "./dist/FMDeck Playground.app"
