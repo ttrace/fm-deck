@@ -53,7 +53,7 @@ struct FMDeckMacAppEntry: App {
     @State private var isPointerInPlaymat = false
     @State private var scrollMonitorToken: Any?
     @State private var dynamicCards: [DynamicCard] = []
-    @State private var dynamicConnections: [DynamicConnection] = []
+    @State private var dynamicConnections: [DynamicConnection] = makeDefaultConnections()
     @State private var pendingConnection: PendingConnection?
     @State private var connectionPickerVisible = false
     @State private var playmatSize: CGSize = .zero
@@ -168,50 +168,31 @@ struct FMDeckMacAppEntry: App {
         GeometryReader { geo in
             let cardSize = CGSize(width: 250, height: 184)
             let inputCardSize = inputCardSizeForFieldCount(payloadFieldDefinitions.count)
-            let sessionOutputColor: Color = effectiveDeckKind == .structured ? .green : .cyan
 
             ZStack {
                 ZStack {
                     DotGridBackground(spacing: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-                    let inputOutputPort = portPoint(for: inputCardPosition, side: .output, cardSize: inputCardSize)
-                    let sessionInputPort = portPoint(for: sessionCardPosition, side: .input, cardSize: cardSize)
-                    let sessionOutputPort = portPoint(for: sessionCardPosition, side: .output, cardSize: cardSize)
-                    let routerInputPort = portPoint(for: routerCardPosition, side: .input, cardSize: cardSize)
-                    let routerOutputPort = portPoint(for: routerCardPosition, side: .output, cardSize: cardSize)
-                    let outputInputPort = portPoint(for: outputCardPosition, side: .input, cardSize: cardSize)
-
-                    ConnectionLine(
-                        start: inputOutputPort,
-                        end: sessionInputPort
-                    )
-                    .stroke(.gray.opacity(0.55), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-
-                    ConnectionLine(
-                        start: sessionOutputPort,
-                        end: routerInputPort
-                    )
-                    .stroke(sessionOutputColor.opacity(0.9), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-
-                    ConnectionLine(
-                        start: routerOutputPort,
-                        end: outputInputPort
-                    )
-                    .stroke(.indigo.opacity(0.8), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-
                     ForEach(dynamicConnections) { connection in
-                        if let start = outputPortPoint(for: connection.source, cardSize: cardSize),
-                           let target = dynamicCards.first(where: { $0.id == connection.targetCardID }) {
-                            let end = portPoint(for: target.position, side: .input, cardSize: cardSize)
+                        if let start = portPoint(for: connection.source, side: .output, cardSize: cardSize),
+                           let end = portPoint(for: connection.target, side: .input, cardSize: cardSize) {
                             ConnectionLine(start: start, end: end)
                                 .stroke(.purple.opacity(0.75), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         }
                     }
 
                     if let pendingConnection {
+                        let draggingOutputSide = pendingConnection.isDraggingOutputSide
                         ConnectionLine(start: pendingConnection.start, end: pendingConnection.current)
-                            .stroke(.yellow.opacity(0.9), style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
+                            .stroke(
+                                draggingOutputSide ? .purple.opacity(0.9) : .yellow.opacity(0.9),
+                                style: StrokeStyle(
+                                    lineWidth: 2.5,
+                                    lineCap: .round,
+                                    dash: draggingOutputSide ? [] : [6, 4]
+                                )
+                            )
                     }
 
                     InputPayloadCard(
@@ -222,16 +203,30 @@ struct FMDeckMacAppEntry: App {
                         onLoadJSON: importPayloadJSONFromPanel,
                         showInputPort: true,
                         showOutputPort: true,
+                        onInputPortDragChanged: { value in
+                            beginOrUpdateInputPortConnectionDrag(
+                                target: .fixed(.input),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
+                        onInputPortDragEnded: { value in
+                            endInputPortConnectionDrag(
+                                target: .fixed(.input),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
                         onOutputPortDragChanged: { value in
                             beginOrUpdateConnectionDrag(
-                                source: .fixed(.input),
+                                anchor: .source(.fixed(.input)),
                                 dragValue: value,
                                 cardSize: cardSize
                             )
                         },
                         onOutputPortDragEnded: { value in
                             endConnectionDrag(
-                                source: .fixed(.input),
+                                anchor: .source(.fixed(.input)),
                                 dragValue: value,
                                 cardSize: cardSize
                             )
@@ -250,16 +245,30 @@ struct FMDeckMacAppEntry: App {
                         selectionStyle: selectionStyle(for: .fixed(.fm)),
                         showInputPort: true,
                         showOutputPort: true,
+                        onInputPortDragChanged: { value in
+                            beginOrUpdateInputPortConnectionDrag(
+                                target: .fixed(.fm),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
+                        onInputPortDragEnded: { value in
+                            endInputPortConnectionDrag(
+                                target: .fixed(.fm),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
                         onOutputPortDragChanged: { value in
                             beginOrUpdateConnectionDrag(
-                                source: .fixed(.fm),
+                                anchor: .source(.fixed(.fm)),
                                 dragValue: value,
                                 cardSize: cardSize
                             )
                         },
                         onOutputPortDragEnded: { value in
                             endConnectionDrag(
-                                source: .fixed(.fm),
+                                anchor: .source(.fixed(.fm)),
                                 dragValue: value,
                                 cardSize: cardSize
                             )
@@ -278,16 +287,30 @@ struct FMDeckMacAppEntry: App {
                         selectionStyle: selectionStyle(for: .fixed(.router)),
                         showInputPort: true,
                         showOutputPort: true,
+                        onInputPortDragChanged: { value in
+                            beginOrUpdateInputPortConnectionDrag(
+                                target: .fixed(.router),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
+                        onInputPortDragEnded: { value in
+                            endInputPortConnectionDrag(
+                                target: .fixed(.router),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
                         onOutputPortDragChanged: { value in
                             beginOrUpdateConnectionDrag(
-                                source: .fixed(.router),
+                                anchor: .source(.fixed(.router)),
                                 dragValue: value,
                                 cardSize: cardSize
                             )
                         },
                         onOutputPortDragEnded: { value in
                             endConnectionDrag(
-                                source: .fixed(.router),
+                                anchor: .source(.fixed(.router)),
                                 dragValue: value,
                                 cardSize: cardSize
                             )
@@ -305,7 +328,35 @@ struct FMDeckMacAppEntry: App {
                         content: "Structured result / handoff artifact",
                         selectionStyle: selectionStyle(for: .fixed(.output)),
                         showInputPort: true,
-                        showOutputPort: true
+                        showOutputPort: true,
+                        onInputPortDragChanged: { value in
+                            beginOrUpdateInputPortConnectionDrag(
+                                target: .fixed(.output),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
+                        onInputPortDragEnded: { value in
+                            endInputPortConnectionDrag(
+                                target: .fixed(.output),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
+                        onOutputPortDragChanged: { value in
+                            beginOrUpdateConnectionDrag(
+                                anchor: .source(.fixed(.output)),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        },
+                        onOutputPortDragEnded: { value in
+                            endConnectionDrag(
+                                anchor: .source(.fixed(.output)),
+                                dragValue: value,
+                                cardSize: cardSize
+                            )
+                        }
                     )
                     .frame(width: cardSize.width, height: cardSize.height)
                     .position(outputCardPosition)
@@ -321,16 +372,30 @@ struct FMDeckMacAppEntry: App {
                             selectionStyle: selectionStyle(for: .dynamic(card.id)),
                             showInputPort: card.type != .constant,
                             showOutputPort: true,
+                            onInputPortDragChanged: { value in
+                                beginOrUpdateInputPortConnectionDrag(
+                                    target: .dynamic(card.id),
+                                    dragValue: value,
+                                    cardSize: cardSize
+                                )
+                            },
+                            onInputPortDragEnded: { value in
+                                endInputPortConnectionDrag(
+                                    target: .dynamic(card.id),
+                                    dragValue: value,
+                                    cardSize: cardSize
+                                )
+                            },
                             onOutputPortDragChanged: { value in
                                 beginOrUpdateConnectionDrag(
-                                    source: .dynamic(card.id),
+                                    anchor: .source(.dynamic(card.id)),
                                     dragValue: value,
                                     cardSize: cardSize
                                 )
                             },
                             onOutputPortDragEnded: { value in
                                 endConnectionDrag(
-                                    source: .dynamic(card.id),
+                                    anchor: .source(.dynamic(card.id)),
                                     dragValue: value,
                                     cardSize: cardSize
                                 )
@@ -426,18 +491,77 @@ struct FMDeckMacAppEntry: App {
 
     private var handPane: some View {
         VStack(spacing: 12) {
-            Text("Hand")
-                .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
+            handToolTabBar
             explorerPanel
             deckPropertiesPanel
             if deckIOPanelMode == .docked {
                 deckIOPanel
                     .frame(height: 250)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Deck I/O is floating on the playmat.")
+                        .foregroundStyle(.secondary)
+                    Button("Dock Deck I/O") {
+                        deckIOPanelMode = .docked
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
+            Spacer(minLength: 0)
         }
         .frame(width: 450)
+    }
+
+    private var handToolTabBar: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                handActionButton(symbol: "stop.fill", title: "stop", action: stopPipeline)
+                handActionButton(symbol: "play.fill", title: "run", action: runPipeline)
+            }
+            .padding(.trailing, 2)
+
+            Divider()
+                .frame(height: 30)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    handToolChip(title: "Explorer", symbol: "square.stack.3d.up")
+                    handToolChip(title: "Properties", symbol: "slider.horizontal.3")
+                    handToolChip(title: "Deck I/O", symbol: "display")
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func handActionButton(symbol: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 9, weight: .medium))
+            }
+            .frame(width: 34, height: 30)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func handToolChip(title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.04))
+            .clipShape(Capsule())
     }
 
     private var explorerPanel: some View {
@@ -992,7 +1116,7 @@ struct FMDeckMacAppEntry: App {
         routerCardPosition = CGPoint(x: 760, y: 340)
         outputCardPosition = CGPoint(x: 950, y: 340)
         dynamicCards = []
-        dynamicConnections = []
+        dynamicConnections = makeDefaultConnections()
         pendingConnection = nil
         connectionPickerVisible = false
         hasInitializedCardLayout = false
@@ -1342,22 +1466,88 @@ struct FMDeckMacAppEntry: App {
     }
 
     private func beginOrUpdateConnectionDrag(
-        source: ConnectionSource,
+        anchor: ConnectionDragAnchor,
+        dragValue: DragGesture.Value,
+        cardSize: CGSize,
+        detachedTarget: ConnectionSource? = nil
+    ) {
+        guard let start = portPoint(for: anchor.source, side: anchor.side, cardSize: cardSize) else { return }
+        let current = viewToCanvas(point: dragValue.location)
+        pendingConnection = PendingConnection(anchor: anchor, start: start, current: current, detachedTarget: detachedTarget)
+    }
+
+    private func beginOrUpdateInputPortConnectionDrag(
+        target: ConnectionSource,
         dragValue: DragGesture.Value,
         cardSize: CGSize
     ) {
-        guard let start = outputPortPoint(for: source, cardSize: cardSize) else { return }
-        let current = viewToCanvas(point: dragValue.location)
-        pendingConnection = PendingConnection(source: source, start: start, current: current)
+        if let existing = dynamicConnections.first(where: { $0.target == target }) {
+            beginOrUpdateConnectionDrag(
+                anchor: .source(existing.source),
+                dragValue: dragValue,
+                cardSize: cardSize,
+                detachedTarget: target
+            )
+            return
+        }
+        beginOrUpdateConnectionDrag(
+            anchor: .target(target),
+            dragValue: dragValue,
+            cardSize: cardSize
+        )
+    }
+
+    private func endInputPortConnectionDrag(
+        target: ConnectionSource,
+        dragValue: DragGesture.Value,
+        cardSize: CGSize
+    ) {
+        if let existing = dynamicConnections.first(where: { $0.target == target }) {
+            endConnectionDrag(
+                anchor: .source(existing.source),
+                dragValue: dragValue,
+                cardSize: cardSize,
+                detachedTarget: target
+            )
+            return
+        }
+        endConnectionDrag(
+            anchor: .target(target),
+            dragValue: dragValue,
+            cardSize: cardSize
+        )
     }
 
     private func endConnectionDrag(
-        source: ConnectionSource,
+        anchor: ConnectionDragAnchor,
         dragValue: DragGesture.Value,
-        cardSize: CGSize
+        cardSize: CGSize,
+        detachedTarget: ConnectionSource? = nil
     ) {
-        beginOrUpdateConnectionDrag(source: source, dragValue: dragValue, cardSize: cardSize)
-        connectionPickerVisible = true
+        beginOrUpdateConnectionDrag(anchor: anchor, dragValue: dragValue, cardSize: cardSize, detachedTarget: detachedTarget)
+        guard let pendingConnection else { return }
+
+        if let resolved = resolveConnectionDrop(for: pendingConnection, cardSize: cardSize) {
+            if let previousTarget = pendingConnection.detachedTarget, resolved.target != previousTarget {
+                removeConnection(to: previousTarget)
+            }
+            connect(source: resolved.source, target: resolved.target)
+            dismissPendingConnectionMenu()
+            return
+        }
+
+        if let previousTarget = pendingConnection.detachedTarget {
+            removeConnection(to: previousTarget)
+            dismissPendingConnectionMenu()
+            return
+        }
+
+        switch anchor {
+        case .source:
+            connectionPickerVisible = true
+        case .target:
+            dismissPendingConnectionMenu()
+        }
     }
 
     private func zoomInByShortcut() {
@@ -1490,11 +1680,13 @@ struct FMDeckMacAppEntry: App {
 
     private func createCardFromPendingConnection(type: DynamicCardType) {
         guard let pendingConnection else { return }
+        guard case .source(let source) = pendingConnection.anchor else {
+            dismissPendingConnectionMenu()
+            return
+        }
         let card = DynamicCard(type: type, position: pendingConnection.current)
         dynamicCards.append(card)
-        dynamicConnections.append(
-            DynamicConnection(source: pendingConnection.source, targetCardID: card.id)
-        )
+        connect(source: source, target: .dynamic(card.id))
         dismissPendingConnectionMenu()
     }
 
@@ -1503,27 +1695,129 @@ struct FMDeckMacAppEntry: App {
         connectionPickerVisible = false
     }
 
-    private func outputPortPoint(for source: ConnectionSource, cardSize: CGSize) -> CGPoint? {
+    private func resolveConnectionDrop(
+        for pending: PendingConnection,
+        cardSize: CGSize
+    ) -> (source: ConnectionSource, target: ConnectionSource)? {
+        let dropPoint = pending.current
+        let snapDistance: CGFloat = 34
+
+        switch pending.anchor {
+        case .source(let source):
+            guard let target = nearestPortSource(
+                to: dropPoint,
+                side: .input,
+                excluding: source,
+                cardSize: cardSize,
+                maxDistance: snapDistance
+            ) else {
+                return nil
+            }
+            return (source, target)
+        case .target(let target):
+            guard let source = nearestPortSource(
+                to: dropPoint,
+                side: .output,
+                excluding: target,
+                cardSize: cardSize,
+                maxDistance: snapDistance
+            ) else {
+                return nil
+            }
+            return (source, target)
+        }
+    }
+
+    private func connect(source: ConnectionSource, target: ConnectionSource) {
+        guard source != target else { return }
+        guard hasInputPort(target) else { return }
+        guard hasOutputPort(source) else { return }
+
+        removeConnection(to: target)
+        if dynamicConnections.contains(where: { $0.source == source && $0.target == target }) {
+            return
+        }
+        dynamicConnections.append(DynamicConnection(source: source, target: target))
+    }
+
+    private func removeConnection(to target: ConnectionSource) {
+        dynamicConnections.removeAll { $0.target == target }
+    }
+
+    private func nearestPortSource(
+        to point: CGPoint,
+        side: CardPortSide,
+        excluding excluded: ConnectionSource,
+        cardSize: CGSize,
+        maxDistance: CGFloat
+    ) -> ConnectionSource? {
+        var best: (source: ConnectionSource, distance: CGFloat)?
+        for candidate in allConnectionSources() where candidate != excluded {
+            if side == .input, !hasInputPort(candidate) { continue }
+            if side == .output, !hasOutputPort(candidate) { continue }
+            guard let port = portPoint(for: candidate, side: side, cardSize: cardSize) else { continue }
+            let distance = hypot(port.x - point.x, port.y - point.y)
+            guard distance <= maxDistance else { continue }
+            if let currentBest = best {
+                if distance < currentBest.distance {
+                    best = (candidate, distance)
+                }
+            } else {
+                best = (candidate, distance)
+            }
+        }
+        return best?.source
+    }
+
+    private func allConnectionSources() -> [ConnectionSource] {
+        [.fixed(.input), .fixed(.fm), .fixed(.router), .fixed(.output)] + dynamicCards.map { .dynamic($0.id) }
+    }
+
+    private func hasInputPort(_ source: ConnectionSource) -> Bool {
+        switch source {
+        case .fixed:
+            return true
+        case .dynamic(let id):
+            guard let card = dynamicCards.first(where: { $0.id == id }) else { return false }
+            return card.type != .constant
+        }
+    }
+
+    private func hasOutputPort(_ source: ConnectionSource) -> Bool {
+        switch source {
+        case .fixed:
+            return true
+        case .dynamic(let id):
+            return dynamicCards.contains(where: { $0.id == id })
+        }
+    }
+
+    private func cardCenter(for source: ConnectionSource) -> CGPoint? {
         switch source {
         case .fixed(let node):
-            switch node {
-            case .input:
-                return portPoint(
-                    for: inputCardPosition,
-                    side: .output,
-                    cardSize: inputCardSizeForFieldCount(payloadFieldDefinitions.count)
-                )
-            case .fm:
-                return portPoint(for: sessionCardPosition, side: .output, cardSize: cardSize)
-            case .router:
-                return portPoint(for: routerCardPosition, side: .output, cardSize: cardSize)
-            case .output:
-                return portPoint(for: outputCardPosition, side: .output, cardSize: cardSize)
-            }
+            return cardPosition(for: node)
         case .dynamic(let id):
-            guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
-            return portPoint(for: card.position, side: .output, cardSize: cardSize)
+            return dynamicCards.first(where: { $0.id == id })?.position
         }
+    }
+
+    private func connectionCardSize(for source: ConnectionSource, defaultCardSize: CGSize) -> CGSize? {
+        switch source {
+        case .fixed(let node):
+            if node == .input {
+                return inputCardSizeForFieldCount(payloadFieldDefinitions.count)
+            }
+            return defaultCardSize
+        case .dynamic(let id):
+            guard dynamicCards.contains(where: { $0.id == id }) else { return nil }
+            return defaultCardSize
+        }
+    }
+
+    private func portPoint(for source: ConnectionSource, side: CardPortSide, cardSize: CGSize) -> CGPoint? {
+        guard let center = cardCenter(for: source) else { return nil }
+        guard let resolvedCardSize = connectionCardSize(for: source, defaultCardSize: cardSize) else { return nil }
+        return portPoint(for: center, side: side, cardSize: resolvedCardSize)
     }
 
     private func inputCardSizeForFieldCount(_ count: Int) -> CGSize {
@@ -1560,6 +1854,14 @@ struct FMDeckMacAppEntry: App {
             .onEnded { _ in
                 draggingDeckIOPanel = false
             }
+    }
+
+    private func stopPipeline() {
+        deckIOMessages.append(DeckIOMessage(node: .fm, role: .assistant, text: "[prototype] stop requested"))
+    }
+
+    private func runPipeline() {
+        deckIOMessages.append(DeckIOMessage(node: .fm, role: .assistant, text: "[prototype] run requested"))
     }
 
     private func sendDeckIOInput() {
@@ -1746,6 +2048,14 @@ private func makeDefaultPayloadFields() -> [PayloadFieldDefinition] {
     ]
 }
 
+private func makeDefaultConnections() -> [DynamicConnection] {
+    [
+        DynamicConnection(source: .fixed(.input), target: .fixed(.fm)),
+        DynamicConnection(source: .fixed(.fm), target: .fixed(.router)),
+        DynamicConnection(source: .fixed(.router), target: .fixed(.output))
+    ]
+}
+
 private enum PayloadImportError: LocalizedError {
     case topLevelNotObject
 
@@ -1823,19 +2133,79 @@ private enum ConnectionSource: Codable, Hashable {
 private struct DynamicConnection: Identifiable, Codable {
     let id: UUID
     var source: ConnectionSource
-    var targetCardID: UUID
+    var target: ConnectionSource
 
-    init(id: UUID = UUID(), source: ConnectionSource, targetCardID: UUID) {
+    enum CodingKeys: String, CodingKey {
+        case id
+        case source
+        case target
+        case targetCardID
+    }
+
+    init(id: UUID = UUID(), source: ConnectionSource, target: ConnectionSource) {
         self.id = id
         self.source = source
-        self.targetCardID = targetCardID
+        self.target = target
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        source = try container.decode(ConnectionSource.self, forKey: .source)
+        if let target = try container.decodeIfPresent(ConnectionSource.self, forKey: .target) {
+            self.target = target
+            return
+        }
+        if let legacyTargetCardID = try container.decodeIfPresent(UUID.self, forKey: .targetCardID) {
+            target = .dynamic(legacyTargetCardID)
+            return
+        }
+        target = .fixed(.output)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(source, forKey: .source)
+        try container.encode(target, forKey: .target)
+    }
+}
+
+private enum ConnectionDragAnchor {
+    case source(ConnectionSource)
+    case target(ConnectionSource)
+
+    var source: ConnectionSource {
+        switch self {
+        case .source(let source):
+            return source
+        case .target(let source):
+            return source
+        }
+    }
+
+    var side: CardPortSide {
+        switch self {
+        case .source:
+            return .output
+        case .target:
+            return .input
+        }
     }
 }
 
 private struct PendingConnection {
-    var source: ConnectionSource
+    var anchor: ConnectionDragAnchor
     var start: CGPoint
     var current: CGPoint
+    var detachedTarget: ConnectionSource? = nil
+
+    var isDraggingOutputSide: Bool {
+        if case .source = anchor {
+            return true
+        }
+        return false
+    }
 }
 
 private struct FMDeckProjectPayload: Codable {
@@ -2025,6 +2395,8 @@ private struct InputPayloadCard: View {
     let onLoadJSON: () -> Void
     let showInputPort: Bool
     let showOutputPort: Bool
+    var onInputPortDragChanged: ((DragGesture.Value) -> Void)? = nil
+    var onInputPortDragEnded: ((DragGesture.Value) -> Void)? = nil
     var onOutputPortDragChanged: ((DragGesture.Value) -> Void)? = nil
     var onOutputPortDragEnded: ((DragGesture.Value) -> Void)? = nil
 
@@ -2137,6 +2509,15 @@ private struct InputPayloadCard: View {
             if showInputPort {
                 CardPortView(kind: .input)
                     .offset(x: -7)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named(playmatCoordinateSpaceName))
+                            .onChanged { value in
+                                onInputPortDragChanged?(value)
+                            }
+                            .onEnded { value in
+                                onInputPortDragEnded?(value)
+                            }
+                    )
             }
         }
         .overlay(alignment: .trailing) {
@@ -2345,6 +2726,8 @@ private struct DeckNodeCard: View {
     let selectionStyle: CardSelectionStyle
     let showInputPort: Bool
     let showOutputPort: Bool
+    var onInputPortDragChanged: ((DragGesture.Value) -> Void)? = nil
+    var onInputPortDragEnded: ((DragGesture.Value) -> Void)? = nil
     var onOutputPortDragChanged: ((DragGesture.Value) -> Void)? = nil
     var onOutputPortDragEnded: ((DragGesture.Value) -> Void)? = nil
 
@@ -2395,6 +2778,15 @@ private struct DeckNodeCard: View {
             if showInputPort {
                 CardPortView(kind: .input)
                     .offset(x: -7)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named(playmatCoordinateSpaceName))
+                            .onChanged { value in
+                                onInputPortDragChanged?(value)
+                            }
+                            .onEnded { value in
+                                onInputPortDragEnded?(value)
+                            }
+                    )
             }
         }
         .overlay(alignment: .trailing) {
