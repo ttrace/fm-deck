@@ -65,6 +65,8 @@ struct FMDeckMacAppEntry: App {
     @State private var deckIOPanelDragStartPosition: CGPoint = .zero
     @State private var deckIOInputText: String = ""
     @State private var deckIOMessages: [DeckIOMessage] = []
+    @State private var deckIONode: NodeKind = .input
+    @State private var payloadFieldDefinitions: [PayloadFieldDefinition] = makeDefaultPayloadFields()
 
     var body: some Scene {
         WindowGroup("FM Cards Playground") {
@@ -103,19 +105,6 @@ struct FMDeckMacAppEntry: App {
             .onDisappear {
                 removeScrollWheelMonitor()
             }
-            .confirmationDialog("Create Card From Output", isPresented: $connectionPickerVisible, titleVisibility: .visible) {
-                Button("Session Card") {
-                    createCardFromPendingConnection(type: .session)
-                }
-                Button("Router Card") {
-                    createCardFromPendingConnection(type: .router)
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingConnection = nil
-                }
-            } message: {
-                Text("Choose a card type to create at the drag endpoint.")
-            }
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -148,6 +137,9 @@ struct FMDeckMacAppEntry: App {
                     Button("Router Card") {
                         addStandaloneCard(type: .router, at: playmatCenterCanvasPoint())
                     }
+                    Button("Constant Card") {
+                        addStandaloneCard(type: .constant, at: playmatCenterCanvasPoint())
+                    }
                 }
             }
             CommandGroup(after: .toolbar) {
@@ -175,6 +167,7 @@ struct FMDeckMacAppEntry: App {
     private var playmatPane: some View {
         GeometryReader { geo in
             let cardSize = CGSize(width: 250, height: 184)
+            let inputCardSize = inputCardSizeForFieldCount(payloadFieldDefinitions.count)
             let sessionOutputColor: Color = effectiveDeckKind == .structured ? .green : .cyan
 
             ZStack {
@@ -182,7 +175,7 @@ struct FMDeckMacAppEntry: App {
                     DotGridBackground(spacing: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
 
-                    let inputOutputPort = portPoint(for: inputCardPosition, side: .output, cardSize: cardSize)
+                    let inputOutputPort = portPoint(for: inputCardPosition, side: .output, cardSize: inputCardSize)
                     let sessionInputPort = portPoint(for: sessionCardPosition, side: .input, cardSize: cardSize)
                     let sessionOutputPort = portPoint(for: sessionCardPosition, side: .output, cardSize: cardSize)
                     let routerInputPort = portPoint(for: routerCardPosition, side: .input, cardSize: cardSize)
@@ -221,12 +214,12 @@ struct FMDeckMacAppEntry: App {
                             .stroke(.yellow.opacity(0.9), style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
                     }
 
-                    DeckNodeCard(
-                        style: .input,
+                    InputPayloadCard(
                         title: "Input Card",
-                        deckID: "input_seed",
-                        content: effectivePrompt.isEmpty ? "Raw user prompt / source context" : effectivePrompt,
+                        deckID: "Payload",
                         selectionStyle: selectionStyle(for: .fixed(.input)),
+                        fields: $payloadFieldDefinitions,
+                        onLoadJSON: importPayloadJSONFromPanel,
                         showInputPort: true,
                         showOutputPort: true,
                         onOutputPortDragChanged: { value in
@@ -244,7 +237,7 @@ struct FMDeckMacAppEntry: App {
                             )
                         }
                     )
-                    .frame(width: cardSize.width, height: cardSize.height)
+                    .frame(width: inputCardSize.width, height: inputCardSize.height)
                     .position(inputCardPosition)
                     .gesture(cardDragGesture(for: .input), including: .gesture)
                     .onTapGesture { handleCardTap(.fixed(.input)) }
@@ -321,12 +314,12 @@ struct FMDeckMacAppEntry: App {
 
                     ForEach(dynamicCards) { card in
                         DeckNodeCard(
-                            style: card.type == .session ? .session : .router,
-                            title: card.type == .session ? "Session Card" : "Router Card",
+                            style: dynamicCardStyle(card.type),
+                            title: dynamicCardTitle(card.type),
                             deckID: card.deckID,
-                            content: card.type == .session ? "dynamic session" : "dynamic router",
+                            content: dynamicCardContent(card),
                             selectionStyle: selectionStyle(for: .dynamic(card.id)),
-                            showInputPort: true,
+                            showInputPort: card.type != .constant,
                             showOutputPort: true,
                             onOutputPortDragChanged: { value in
                                 beginOrUpdateConnectionDrag(
@@ -359,6 +352,18 @@ struct FMDeckMacAppEntry: App {
                         .shadow(color: .black.opacity(0.16), radius: 20, x: 0, y: 10)
                         .highPriorityGesture(deckIOPanelDragGesture())
                 }
+
+                if connectionPickerVisible, let pendingConnection {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            dismissPendingConnectionMenu()
+                        }
+
+                    connectionCreationMenu
+                        .position(canvasToView(point: pendingConnection.current))
+                        .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 8)
+                }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -389,6 +394,9 @@ struct FMDeckMacAppEntry: App {
                     Button("Router Card") {
                         addStandaloneCard(type: .router, at: lastPointerCanvasPoint)
                     }
+                    Button("Constant Card") {
+                        addStandaloneCard(type: .constant, at: lastPointerCanvasPoint)
+                    }
                 }
             }
             .onAppear {
@@ -403,6 +411,14 @@ struct FMDeckMacAppEntry: App {
                 if !isPointerInPlaymat {
                     lastPointerViewPoint = CGPoint(x: newSize.width * 0.5, y: newSize.height * 0.5)
                     lastPointerCanvasPoint = viewToCanvas(point: lastPointerViewPoint)
+                }
+            }
+            .onChange(of: payloadFieldDefinitions.count) { oldCount, newCount in
+                adjustInputCardCenterForHeightChange(oldFieldCount: oldCount, newFieldCount: newCount)
+            }
+            .onChange(of: connectionPickerVisible) { _, visible in
+                if !visible {
+                    pendingConnection = nil
                 }
             }
         }
@@ -509,6 +525,7 @@ struct FMDeckMacAppEntry: App {
                 .padding(8)
                 .background(Color.black.opacity(0.04))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                RichJSONViewer(title: "Session JSON", jsonText: sessionPreviewJSON)
 
             case .input:
                 Text("Input Card はプレイマット左で入力ソースを扱います。")
@@ -517,6 +534,8 @@ struct FMDeckMacAppEntry: App {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(effectivePrompt.isEmpty ? "(empty)" : effectivePrompt)
+                RichJSONViewer(title: "Input Payload JSON", jsonText: payloadPreviewJSON)
+                RichJSONViewer(title: "Input Payload Schema", jsonText: payloadSchemaJSON)
 
             case .router:
                 Text("Router Card は JSON を次カードへルーティングします。")
@@ -542,18 +561,7 @@ struct FMDeckMacAppEntry: App {
                 Text("Output Type: \(outputPayloadKind == .structured ? "Structure JSON" : "Schema JSON")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Picker("Output Viewer", selection: $outputViewerMode) {
-                    Text("JSON Form").tag(OutputViewerMode.jsonForm)
-                    Text("Raw").tag(OutputViewerMode.raw)
-                }
-                .pickerStyle(.segmented)
-
-                switch outputViewerMode {
-                case .jsonForm:
-                    outputJSONFormViewer
-                case .raw:
-                    outputRawViewer
-                }
+                RichJSONViewer(title: "Output JSON", jsonText: outputRawJSON)
             }
 
             Spacer(minLength: 0)
@@ -573,6 +581,13 @@ struct FMDeckMacAppEntry: App {
                 Text("Deck I/O")
                     .font(.headline)
                     .foregroundStyle(.white)
+                Picker("Node", selection: $deckIONode) {
+                    ForEach(NodeKind.allCases) { node in
+                        Text(node.label).tag(node)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
                 Spacer()
                 Button(deckIOPanelMode == .floating ? "Dock" : "Float") {
                     deckIOPanelMode = deckIOPanelMode == .floating ? .docked : .floating
@@ -587,7 +602,7 @@ struct FMDeckMacAppEntry: App {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(deckIOMessages) { item in
+                    ForEach(deckIOMessages.filter { $0.node == deckIONode }) { item in
                         HStack(alignment: .top) {
                             Text(item.role.rawValue.uppercased())
                                 .font(.caption2)
@@ -600,7 +615,7 @@ struct FMDeckMacAppEntry: App {
                     }
 
                     if deckIOMessages.isEmpty {
-                        Text("Input Cardに送るメッセージをここから入力できます。")
+                        Text("\(deckIONode.label) に送るメッセージをここから入力できます。")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -612,7 +627,7 @@ struct FMDeckMacAppEntry: App {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
             HStack {
-                TextField("User input...", text: $deckIOInputText)
+                TextField("\(deckIONode.label) input...", text: $deckIOInputText)
                     .textFieldStyle(.roundedBorder)
                 Button("Send") {
                     sendDeckIOInput()
@@ -624,7 +639,7 @@ struct FMDeckMacAppEntry: App {
             Text("Output Preview")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(outputRawJSON)
+            Text(deckIOPreviewText)
                 .font(.system(.caption, design: .monospaced))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -635,6 +650,56 @@ struct FMDeckMacAppEntry: App {
         .padding(12)
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var connectionCreationMenu: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("New Card")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+
+            Button("Session Card") {
+                createCardFromPendingConnection(type: .session)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+
+            Button("Router Card") {
+                createCardFromPendingConnection(type: .router)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+
+            Button("Constant Card") {
+                createCardFromPendingConnection(type: .constant)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+
+            Divider()
+                .padding(.vertical, 4)
+
+            Button("Cancel") {
+                dismissPendingConnectionMenu()
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+            .padding(.top, 2)
+        }
+        .frame(width: 156, alignment: .leading)
+        .background(.ultraThinMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(.white.opacity(0.42), lineWidth: 1)
+        )
     }
 
     private var effectiveFMName: String {
@@ -692,6 +757,67 @@ struct FMDeckMacAppEntry: App {
         return .schema
     }
 
+    private var deckIOPreviewText: String {
+        switch deckIONode {
+        case .input:
+            return payloadPreviewJSON
+        case .fm:
+            let object: [String: Any] = [
+                "deckID": effectiveFMDeckID,
+                "name": effectiveFMName,
+                "kind": effectiveDeckKindLabel,
+                "prompt": effectivePrompt,
+                "notes": effectiveFMNotes
+            ]
+            return prettifiedJSONString(from: object) ?? "{}"
+        case .router:
+            let object: [String: Any] = [
+                "routingMode": routingMode.rawValue,
+                "jsonPath": routingJSONPath
+            ]
+            return prettifiedJSONString(from: object) ?? "{}"
+        case .output:
+            return outputRawJSON
+        }
+    }
+
+    private var payloadPreviewJSON: String {
+        let object = payloadJSONObject()
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+
+    private var payloadSchemaJSON: String {
+        let object = payloadSchemaJSONObject()
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+
+    private var sessionPreviewJSON: String {
+        let object: [String: Any] = [
+            "deckID": effectiveFMDeckID,
+            "name": effectiveFMName,
+            "kind": effectiveDeckKind.rawValue,
+            "prompt": effectivePrompt,
+            "notes": effectiveFMNotes,
+            "guide": [
+                "id": store.activeDeck?.guide.id ?? "@Guide",
+                "purpose": store.activeDeck?.guide.purpose ?? ""
+            ],
+            "generable": [
+                "id": store.activeDeck?.generable.id ?? "@Generable",
+                "format": store.activeDeck?.generable.outputFormat ?? "json"
+            ]
+        ]
+        return prettifiedJSONString(from: object) ?? "{}"
+    }
+
     private func syncDraftsFromActiveDeck() {
         if let deck = store.activeDeck {
             fmNameDraft = deck.title
@@ -699,6 +825,151 @@ struct FMDeckMacAppEntry: App {
             fmPromptDraft = deck.prompt
             fmNotesDraft = deck.notes
         }
+    }
+
+    private func importPayloadJSONFromPanel() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.title = "Load Payload JSON"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let object = try JSONSerialization.jsonObject(with: data, options: [])
+            guard let dict = object as? [String: Any] else {
+                throw PayloadImportError.topLevelNotObject
+            }
+            payloadFieldDefinitions = dict.keys.sorted().map { key in
+                PayloadFieldDefinition(
+                    name: key,
+                    type: inferPayloadValueType(from: dict[key] ?? NSNull()),
+                    defaultValue: stringifyPayloadDefaultValue(dict[key] ?? NSNull())
+                )
+            }
+        } catch {
+            showAlert(title: "Payload Import Failed", message: error.localizedDescription)
+        }
+    }
+
+    private func payloadJSONObject() -> [String: Any] {
+        var object: [String: Any] = [:]
+        for field in payloadFieldDefinitions {
+            let key = field.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { continue }
+            object[key] = convertPayloadDefaultValue(field)
+        }
+        return object
+    }
+
+    private func payloadSchemaJSONObject() -> [String: Any] {
+        var properties: [String: Any] = [:]
+        var required: [String] = []
+        for field in payloadFieldDefinitions {
+            let key = field.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { continue }
+
+            var descriptor: [String: Any] = [
+                "type": field.type.jsonSchemaType
+            ]
+            descriptor["default"] = convertPayloadDefaultValue(field)
+            properties[key] = descriptor
+            required.append(key)
+        }
+
+        return [
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": properties,
+            "required": required
+        ]
+    }
+
+    private func convertPayloadDefaultValue(_ field: PayloadFieldDefinition) -> Any {
+        let text = field.defaultValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch field.type {
+        case .string:
+            return field.defaultValue
+        case .number:
+            return Double(text) ?? 0
+        case .boolean:
+            let normalized = text.lowercased()
+            return normalized == "true" || normalized == "1" || normalized == "yes"
+        case .object:
+            guard let data = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data, options: []),
+                  object is [String: Any] else {
+                return [String: Any]()
+            }
+            return object
+        case .array:
+            guard let data = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data, options: []),
+                  object is [Any] else {
+                return [Any]()
+            }
+            return object
+        case .null:
+            return NSNull()
+        }
+    }
+
+    private func inferPayloadValueType(from value: Any) -> PayloadValueType {
+        switch value {
+        case is String:
+            return .string
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .boolean
+            }
+            return .number
+        case is NSNull:
+            return .null
+        case is [String: Any]:
+            return .object
+        case is [Any]:
+            return .array
+        default:
+            return .string
+        }
+    }
+
+    private func stringifyPayloadDefaultValue(_ value: Any) -> String {
+        switch value {
+        case let string as String:
+            return string
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return number.boolValue ? "true" : "false"
+            }
+            return number.stringValue
+        case is NSNull:
+            return ""
+        case let object as [String: Any]:
+            if let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+               let text = String(data: data, encoding: .utf8) {
+                return text
+            }
+            return "{}"
+        case let array as [Any]:
+            if let data = try? JSONSerialization.data(withJSONObject: array, options: []),
+               let text = String(data: data, encoding: .utf8) {
+                return text
+            }
+            return "[]"
+        default:
+            return "\(value)"
+        }
+    }
+
+    private func prettifiedJSONString(from object: [String: Any]) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]) else {
+            return nil
+        }
+        return String(data: data, encoding: .utf8)
     }
 
     private func newProject() {
@@ -729,8 +1000,10 @@ struct FMDeckMacAppEntry: App {
         routingJSONPath = "$"
         deckIOPanelMode = .docked
         deckIOPanelPosition = CGPoint(x: 420, y: 170)
+        deckIONode = .input
         deckIOMessages = []
         deckIOInputText = ""
+        payloadFieldDefinitions = makeDefaultPayloadFields()
     }
 
     private func currentProjectPayload() -> FMDeckProjectPayload {
@@ -749,7 +1022,8 @@ struct FMDeckMacAppEntry: App {
             dynamicCards: dynamicCards,
             dynamicConnections: dynamicConnections,
             outputViewerMode: outputViewerMode.rawValue,
-            outputRawJSON: outputRawJSON
+            outputRawJSON: outputRawJSON,
+            payloadFieldDefinitions: payloadFieldDefinitions
         )
     }
 
@@ -768,6 +1042,7 @@ struct FMDeckMacAppEntry: App {
         dynamicConnections = payload.dynamicConnections
         outputViewerMode = OutputViewerMode(rawValue: payload.outputViewerMode) ?? .jsonForm
         outputRawJSON = payload.outputRawJSON
+        payloadFieldDefinitions = payload.payloadFieldDefinitions
     }
 
     private func openProjectFromPanel() {
@@ -975,6 +1250,8 @@ struct FMDeckMacAppEntry: App {
                 selectedNode = .fm
             case .router:
                 selectedNode = .router
+            case .constant:
+                selectedNode = .input
             }
         }
     }
@@ -1015,6 +1292,13 @@ struct FMDeckMacAppEntry: App {
         )
     }
 
+    private func canvasToView(point: CGPoint) -> CGPoint {
+        CGPoint(
+            x: (point.x * playmatScale) + playmatOffset.width,
+            y: (point.y * playmatScale) + playmatOffset.height
+        )
+    }
+
     private func addStandaloneCard(type: DynamicCardType, at point: CGPoint) {
         dynamicCards.append(
             DynamicCard(
@@ -1022,6 +1306,39 @@ struct FMDeckMacAppEntry: App {
                 position: point
             )
         )
+    }
+
+    private func dynamicCardStyle(_ type: DynamicCardType) -> DeckNodeCardStyle {
+        switch type {
+        case .session:
+            return .session
+        case .router:
+            return .router
+        case .constant:
+            return .constant
+        }
+    }
+
+    private func dynamicCardTitle(_ type: DynamicCardType) -> String {
+        switch type {
+        case .session:
+            return "Session Card"
+        case .router:
+            return "Router Card"
+        case .constant:
+            return "Constant Card"
+        }
+    }
+
+    private func dynamicCardContent(_ card: DynamicCard) -> String {
+        switch card.type {
+        case .session:
+            return "dynamic session"
+        case .router:
+            return "dynamic router"
+        case .constant:
+            return "\(card.constantName): \(card.constantType) = \(card.constantValue.isEmpty ? "\"\"" : card.constantValue)"
+        }
     }
 
     private func beginOrUpdateConnectionDrag(
@@ -1055,36 +1372,16 @@ struct FMDeckMacAppEntry: App {
 
     private func showAllCards() {
         guard playmatSize.width > 0, playmatSize.height > 0 else { return }
-        let cardSize = CGSize(width: 250, height: 184)
-        let halfW = cardSize.width * 0.5
-        let halfH = cardSize.height * 0.5
-        let allCenters = [
-            inputCardPosition,
-            sessionCardPosition,
-            routerCardPosition,
-            outputCardPosition
-        ] + dynamicCards.map(\.position)
-        guard let first = allCenters.first else { return }
+        let allSelections: [CardSelection] = [.fixed(.input), .fixed(.fm), .fixed(.router), .fixed(.output)] + dynamicCards.map { .dynamic($0.id) }
+        guard let bounds = boundsForSelections(allSelections) else { return }
 
-        var minX = first.x - halfW
-        var maxX = first.x + halfW
-        var minY = first.y - halfH
-        var maxY = first.y + halfH
-
-        for center in allCenters.dropFirst() {
-            minX = min(minX, center.x - halfW)
-            maxX = max(maxX, center.x + halfW)
-            minY = min(minY, center.y - halfH)
-            maxY = max(maxY, center.y + halfH)
-        }
-
-        let contentWidth = max(maxX - minX, 1)
-        let contentHeight = max(maxY - minY, 1)
+        let contentWidth = max(bounds.width, 1)
+        let contentHeight = max(bounds.height, 1)
         let padding: CGFloat = 48
         let availableWidth = max(playmatSize.width - (padding * 2), 1)
         let availableHeight = max(playmatSize.height - (padding * 2), 1)
         let fittedScale = clampPlaymatScale(min(availableWidth / contentWidth, availableHeight / contentHeight))
-        let contentCenter = CGPoint(x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5)
+        let contentCenter = CGPoint(x: bounds.midX, y: bounds.midY)
         let viewCenter = CGPoint(x: playmatSize.width * 0.5, y: playmatSize.height * 0.5)
         let fittedOffset = CGSize(
             width: viewCenter.x - (contentCenter.x * fittedScale),
@@ -1099,31 +1396,14 @@ struct FMDeckMacAppEntry: App {
 
     private func frameSelectedCard() {
         guard playmatSize.width > 0, playmatSize.height > 0 else { return }
-        let cardSize = CGSize(width: 250, height: 184)
-        let halfW = cardSize.width * 0.5
-        let halfH = cardSize.height * 0.5
-        let centers = selectedCards.compactMap(centerPoint(for:))
-        guard let first = centers.first else { return }
-
-        var minX = first.x - halfW
-        var maxX = first.x + halfW
-        var minY = first.y - halfH
-        var maxY = first.y + halfH
-
-        for center in centers.dropFirst() {
-            minX = min(minX, center.x - halfW)
-            maxX = max(maxX, center.x + halfW)
-            minY = min(minY, center.y - halfH)
-            maxY = max(maxY, center.y + halfH)
-        }
-
-        let contentWidth = max(maxX - minX, 1)
-        let contentHeight = max(maxY - minY, 1)
+        guard let bounds = boundsForSelections(selectedCards) else { return }
+        let contentWidth = max(bounds.width, 1)
+        let contentHeight = max(bounds.height, 1)
         let padding: CGFloat = 80
         let availableWidth = max(playmatSize.width - (padding * 2), 1)
         let availableHeight = max(playmatSize.height - (padding * 2), 1)
         let targetScale = clampPlaymatScale(min(availableWidth / contentWidth, availableHeight / contentHeight))
-        let contentCenter = CGPoint(x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5)
+        let contentCenter = CGPoint(x: bounds.midX, y: bounds.midY)
         let viewCenter = CGPoint(x: playmatSize.width * 0.5, y: playmatSize.height * 0.5)
         let fittedOffset = CGSize(
             width: viewCenter.x - (contentCenter.x * targetScale),
@@ -1143,6 +1423,40 @@ struct FMDeckMacAppEntry: App {
         case .dynamic(let id):
             return dynamicCards.first(where: { $0.id == id })?.position
         }
+    }
+
+    private func cardSize(for selection: CardSelection) -> CGSize {
+        switch selection {
+        case .fixed(let node):
+            if node == .input {
+                return inputCardSizeForFieldCount(payloadFieldDefinitions.count)
+            }
+            return CGSize(width: 250, height: 184)
+        case .dynamic:
+            return CGSize(width: 250, height: 184)
+        }
+    }
+
+    private func boundsForSelections(_ selections: [CardSelection]) -> CGRect? {
+        let centers = selections.compactMap { selection -> (CGPoint, CGSize)? in
+            guard let center = centerPoint(for: selection) else { return nil }
+            return (center, cardSize(for: selection))
+        }
+        guard let first = centers.first else { return nil }
+
+        var minX = first.0.x - (first.1.width * 0.5)
+        var maxX = first.0.x + (first.1.width * 0.5)
+        var minY = first.0.y - (first.1.height * 0.5)
+        var maxY = first.0.y + (first.1.height * 0.5)
+
+        for (center, size) in centers.dropFirst() {
+            minX = min(minX, center.x - (size.width * 0.5))
+            maxX = max(maxX, center.x + (size.width * 0.5))
+            minY = min(minY, center.y - (size.height * 0.5))
+            maxY = max(maxY, center.y + (size.height * 0.5))
+        }
+
+        return CGRect(x: minX, y: minY, width: max(maxX - minX, 1), height: max(maxY - minY, 1))
     }
 
     private func clampPlaymatScale(_ value: CGFloat) -> CGFloat {
@@ -1181,7 +1495,12 @@ struct FMDeckMacAppEntry: App {
         dynamicConnections.append(
             DynamicConnection(source: pendingConnection.source, targetCardID: card.id)
         )
-        self.pendingConnection = nil
+        dismissPendingConnectionMenu()
+    }
+
+    private func dismissPendingConnectionMenu() {
+        pendingConnection = nil
+        connectionPickerVisible = false
     }
 
     private func outputPortPoint(for source: ConnectionSource, cardSize: CGSize) -> CGPoint? {
@@ -1189,7 +1508,11 @@ struct FMDeckMacAppEntry: App {
         case .fixed(let node):
             switch node {
             case .input:
-                return portPoint(for: inputCardPosition, side: .output, cardSize: cardSize)
+                return portPoint(
+                    for: inputCardPosition,
+                    side: .output,
+                    cardSize: inputCardSizeForFieldCount(payloadFieldDefinitions.count)
+                )
             case .fm:
                 return portPoint(for: sessionCardPosition, side: .output, cardSize: cardSize)
             case .router:
@@ -1201,6 +1524,25 @@ struct FMDeckMacAppEntry: App {
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
             return portPoint(for: card.position, side: .output, cardSize: cardSize)
         }
+    }
+
+    private func inputCardSizeForFieldCount(_ count: Int) -> CGSize {
+        let width: CGFloat = 500
+        let rowCount = max(count, 1)
+        let headerHeight: CGFloat = 44
+        let toolbarHeight: CGFloat = 30
+        let rowHeight: CGFloat = 34
+        let addRowHeight: CGFloat = 30
+        let paddingsAndGaps: CGFloat = 30
+        let height = headerHeight + toolbarHeight + (CGFloat(rowCount) * rowHeight) + addRowHeight + paddingsAndGaps
+        return CGSize(width: width, height: min(max(height, 142), 520))
+    }
+
+    private func adjustInputCardCenterForHeightChange(oldFieldCount: Int, newFieldCount: Int) {
+        let oldHeight = inputCardSizeForFieldCount(oldFieldCount).height
+        let newHeight = inputCardSizeForFieldCount(newFieldCount).height
+        let topEdgeY = inputCardPosition.y - (oldHeight * 0.5)
+        inputCardPosition.y = topEdgeY + (newHeight * 0.5)
     }
 
     private func deckIOPanelDragGesture() -> some Gesture {
@@ -1223,8 +1565,8 @@ struct FMDeckMacAppEntry: App {
     private func sendDeckIOInput() {
         let text = deckIOInputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        deckIOMessages.append(DeckIOMessage(role: .user, text: text))
-        deckIOMessages.append(DeckIOMessage(role: .assistant, text: "[prototype] queued to Input Card"))
+        deckIOMessages.append(DeckIOMessage(node: deckIONode, role: .user, text: text))
+        deckIOMessages.append(DeckIOMessage(node: deckIONode, role: .assistant, text: "[prototype] queued to \(deckIONode.label)"))
         deckIOInputText = ""
     }
 
@@ -1370,6 +1712,51 @@ private enum OutputViewerMode: String, CaseIterable {
     case raw
 }
 
+private enum PayloadValueType: String, CaseIterable, Codable, Hashable {
+    case string
+    case number
+    case boolean
+    case object
+    case array
+    case null
+
+    var label: String { rawValue }
+
+    var jsonSchemaType: String { rawValue }
+}
+
+private struct PayloadFieldDefinition: Identifiable, Codable, Hashable {
+    var id: UUID
+    var name: String
+    var type: PayloadValueType
+    var defaultValue: String
+
+    init(id: UUID = UUID(), name: String, type: PayloadValueType, defaultValue: String) {
+        self.id = id
+        self.name = name
+        self.type = type
+        self.defaultValue = defaultValue
+    }
+}
+
+private func makeDefaultPayloadFields() -> [PayloadFieldDefinition] {
+    [
+        PayloadFieldDefinition(name: "userMessage", type: .string, defaultValue: ""),
+        PayloadFieldDefinition(name: "intent", type: .string, defaultValue: "general")
+    ]
+}
+
+private enum PayloadImportError: LocalizedError {
+    case topLevelNotObject
+
+    var errorDescription: String? {
+        switch self {
+        case .topLevelNotObject:
+            return "Top-level JSON object is required."
+        }
+    }
+}
+
 private enum RoutingMode: String, CaseIterable {
     case full
     case partial
@@ -1387,6 +1774,7 @@ private struct DeckIOMessage: Identifiable {
     }
 
     let id = UUID()
+    let node: NodeKind
     let role: Role
     let text: String
 }
@@ -1394,6 +1782,7 @@ private struct DeckIOMessage: Identifiable {
 private enum DynamicCardType: String, Codable {
     case session
     case router
+    case constant
 }
 
 private struct DynamicCard: Identifiable, Codable {
@@ -1402,6 +1791,9 @@ private struct DynamicCard: Identifiable, Codable {
     var positionX: Double
     var positionY: Double
     var deckID: String
+    var constantName: String
+    var constantType: String
+    var constantValue: String
 
     init(id: UUID = UUID(), type: DynamicCardType, position: CGPoint) {
         self.id = id
@@ -1409,6 +1801,9 @@ private struct DynamicCard: Identifiable, Codable {
         self.positionX = position.x
         self.positionY = position.y
         self.deckID = "\(type.rawValue)_\(id.uuidString.lowercased().prefix(6))"
+        self.constantName = "prompt"
+        self.constantType = "string"
+        self.constantValue = ""
     }
 
     var position: CGPoint {
@@ -1459,6 +1854,7 @@ private struct FMDeckProjectPayload: Codable {
     var dynamicConnections: [DynamicConnection]
     var outputViewerMode: String
     var outputRawJSON: String
+    var payloadFieldDefinitions: [PayloadFieldDefinition]
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
@@ -1476,6 +1872,7 @@ private struct FMDeckProjectPayload: Codable {
         case dynamicConnections
         case outputViewerMode
         case outputRawJSON
+        case payloadFieldDefinitions
     }
 
     init(
@@ -1493,7 +1890,8 @@ private struct FMDeckProjectPayload: Codable {
         dynamicCards: [DynamicCard],
         dynamicConnections: [DynamicConnection],
         outputViewerMode: String,
-        outputRawJSON: String
+        outputRawJSON: String,
+        payloadFieldDefinitions: [PayloadFieldDefinition]
     ) {
         self.schemaVersion = schemaVersion
         self.decks = decks
@@ -1510,6 +1908,7 @@ private struct FMDeckProjectPayload: Codable {
         self.dynamicConnections = dynamicConnections
         self.outputViewerMode = outputViewerMode
         self.outputRawJSON = outputRawJSON
+        self.payloadFieldDefinitions = payloadFieldDefinitions
     }
 
     init(from decoder: Decoder) throws {
@@ -1529,6 +1928,7 @@ private struct FMDeckProjectPayload: Codable {
         dynamicConnections = try container.decodeIfPresent([DynamicConnection].self, forKey: .dynamicConnections) ?? []
         outputViewerMode = try container.decodeIfPresent(String.self, forKey: .outputViewerMode) ?? "jsonForm"
         outputRawJSON = try container.decodeIfPresent(String.self, forKey: .outputRawJSON) ?? "{}"
+        payloadFieldDefinitions = try container.decodeIfPresent([PayloadFieldDefinition].self, forKey: .payloadFieldDefinitions) ?? makeDefaultPayloadFields()
     }
 }
 
@@ -1596,7 +1996,7 @@ private enum CardSelectionStyle {
         case .primary:
             return 4
         case .secondary:
-            return 1
+            return 4
         }
     }
 
@@ -1610,6 +2010,331 @@ private enum CardSelectionStyle {
             return .accentColor.opacity(0.38)
         }
     }
+}
+
+private struct InputPayloadCard: View {
+    private let formFontSize: CGFloat = 10
+    private let nameColumnWidth: CGFloat = 120
+    private let typeColumnWidth: CGFloat = 80
+    private let valueColumnWidth: CGFloat = 250
+
+    let title: String
+    let deckID: String
+    let selectionStyle: CardSelectionStyle
+    @Binding var fields: [PayloadFieldDefinition]
+    let onLoadJSON: () -> Void
+    let showInputPort: Bool
+    let showOutputPort: Bool
+    var onOutputPortDragChanged: ((DragGesture.Value) -> Void)? = nil
+    var onOutputPortDragEnded: ((DragGesture.Value) -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                HStack(spacing: -3) {
+                    Image(systemName: "swift")
+                        .font(.system(size: 15.6, weight: .semibold))
+                    Image(systemName: "iphone.and.arrow.right.inward")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                Text(title)
+                    .font(.headline)
+                    .bold()
+                    .lineLimit(1)
+                Spacer()
+            }
+            .foregroundStyle(DeckNodeCardStyle.input.headerForeground)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(DeckNodeCardStyle.input.headerBackground)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(deckID)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button {
+                        onLoadJSON()
+                    } label: {
+                        Label("Load", systemImage: "document.badge.arrow.up.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach($fields) { $field in
+                            let errorMessage = validationMessage(for: field)
+                            HStack(spacing: 4) {
+                                TextField("name", text: $field.name)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: formFontSize))
+                                    .frame(width: nameColumnWidth, alignment: .leading)
+                                Picker(selection: $field.type) {
+                                    ForEach(PayloadValueType.allCases, id: \.self) { type in
+                                        Text(type.label).tag(type)
+                                    }
+                                } label: {
+                                    EmptyView()
+                                }
+                                .pickerStyle(.menu)
+                                .labelsHidden()
+                                .frame(width: typeColumnWidth)
+                                .font(.system(size: formFontSize))
+                                TextField("initial", text: $field.defaultValue)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: formFontSize))
+                                    .frame(width: valueColumnWidth, alignment: .leading)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .stroke(errorMessage == nil ? Color.clear : Color.red.opacity(0.7), lineWidth: 1)
+                                    }
+                                    .overlay(alignment: .trailing) {
+                                        if let errorMessage {
+                                            Image(systemName: "exclamationmark.triangle.fill")
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .foregroundStyle(.red)
+                                                .padding(.trailing, 8)
+                                                .help(errorMessage)
+                                        }
+                                    }
+                                Button {
+                                    removeField(id: field.id)
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.red)
+                            }
+                        }
+                    }
+                    .padding(.trailing, 4)
+                }
+                .frame(maxHeight: min(CGFloat(max(fields.count, 1)) * 34 + 8, 220))
+
+                HStack {
+                    Button {
+                        addField()
+                    } label: {
+                        Label("Add", systemImage: "plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Spacer()
+                }
+            }
+            .padding(10)
+        }
+        .background(.regularMaterial)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(selectionStyle.borderColor, lineWidth: selectionStyle.borderWidth)
+        )
+        .overlay(alignment: .leading) {
+            if showInputPort {
+                CardPortView(kind: .input)
+                    .offset(x: -7)
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if showOutputPort {
+                CardPortView(kind: .output)
+                    .offset(x: 7)
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .named(playmatCoordinateSpaceName))
+                            .onChanged { value in
+                                onOutputPortDragChanged?(value)
+                            }
+                            .onEnded { value in
+                                onOutputPortDragEnded?(value)
+                            }
+                    )
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 10, x: 0, y: 5)
+    }
+
+    private func addField() {
+        fields.append(PayloadFieldDefinition(name: "field_\(fields.count + 1)", type: .string, defaultValue: ""))
+    }
+
+    private func removeField(id: UUID) {
+        fields.removeAll { $0.id == id }
+    }
+
+    private func validationMessage(for field: PayloadFieldDefinition) -> String? {
+        let text = field.defaultValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch field.type {
+        case .string:
+            return nil
+        case .number:
+            return Double(text) == nil ? "number expected (e.g. 42 or 3.14)" : nil
+        case .boolean:
+            let normalized = text.lowercased()
+            return (normalized == "true" || normalized == "false") ? nil : "boolean expected: true / false"
+        case .object:
+            guard let data = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data, options: []),
+                  object is [String: Any] else {
+                return "object JSON expected (e.g. {\"key\":\"value\"})"
+            }
+            return nil
+        case .array:
+            guard let data = text.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data, options: []),
+                  object is [Any] else {
+                return "array JSON expected (e.g. [1,2,3])"
+            }
+            return nil
+        case .null:
+            return (text.isEmpty || text.lowercased() == "null") ? nil : "null type expects empty or \"null\""
+        }
+    }
+}
+
+private enum JSONViewerMode: String, CaseIterable {
+    case form
+    case raw
+}
+
+private struct RichJSONViewer: View {
+    let title: String
+    let jsonText: String
+    @State private var mode: JSONViewerMode = .form
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Viewer", selection: $mode) {
+                    Text("Form").tag(JSONViewerMode.form)
+                    Text("Raw").tag(JSONViewerMode.raw)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 150)
+            }
+
+            switch mode {
+            case .form:
+                formView
+            case .raw:
+                rawView
+            }
+        }
+    }
+
+    private var formView: some View {
+        Group {
+            if let root = parseJSONObjectOrArray(from: jsonText) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(flatten(root: root)) { line in
+                            HStack(alignment: .top, spacing: 6) {
+                                Text(String(repeating: "  ", count: line.indent))
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundStyle(.clear)
+                                Text(line.key)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.blue.opacity(0.14))
+                                    .clipShape(Capsule())
+                                Text(line.value)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(line.valueColor)
+                                    .textSelection(.enabled)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 180)
+                .padding(8)
+                .background(Color.black.opacity(0.04))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                Text("JSONが不正です。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.black.opacity(0.04))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+        }
+    }
+
+    private var rawView: some View {
+        Text(jsonText)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(Color.black.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func parseJSONObjectOrArray(from text: String) -> Any? {
+        guard let data = text.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data, options: [])
+    }
+
+    private func flatten(root: Any) -> [RichJSONLine] {
+        var output: [RichJSONLine] = []
+        appendLines(for: root, key: "root", indent: 0, to: &output)
+        return output
+    }
+
+    private func appendLines(for value: Any, key: String, indent: Int, to output: inout [RichJSONLine]) {
+        if let dict = value as? [String: Any] {
+            output.append(RichJSONLine(key: key, value: "{...}", indent: indent, valueColor: .secondary))
+            for childKey in dict.keys.sorted() {
+                appendLines(for: dict[childKey] as Any, key: childKey, indent: indent + 1, to: &output)
+            }
+            return
+        }
+
+        if let array = value as? [Any] {
+            output.append(RichJSONLine(key: key, value: "[\(array.count)]", indent: indent, valueColor: .secondary))
+            for (index, child) in array.enumerated() {
+                appendLines(for: child, key: "[\(index)]", indent: indent + 1, to: &output)
+            }
+            return
+        }
+
+        if value is NSNull {
+            output.append(RichJSONLine(key: key, value: "null", indent: indent, valueColor: .gray))
+            return
+        }
+
+        if let boolNumber = value as? NSNumber, CFGetTypeID(boolNumber) == CFBooleanGetTypeID() {
+            output.append(RichJSONLine(key: key, value: boolNumber.boolValue ? "true" : "false", indent: indent, valueColor: .orange))
+            return
+        }
+
+        if let number = value as? NSNumber {
+            output.append(RichJSONLine(key: key, value: number.stringValue, indent: indent, valueColor: .mint))
+            return
+        }
+
+        let text = value as? String ?? "\(value)"
+        output.append(RichJSONLine(key: key, value: "\"\(text)\"", indent: indent, valueColor: .indigo))
+    }
+}
+
+private struct RichJSONLine: Identifiable {
+    let id = UUID()
+    let key: String
+    let value: String
+    let indent: Int
+    let valueColor: Color
 }
 
 private struct DeckNodeCard: View {
@@ -1704,6 +2429,7 @@ private enum DeckNodeCardStyle {
     case session
     case output
     case router
+    case constant
 
     var symbolNames: [String] {
         switch self {
@@ -1715,6 +2441,8 @@ private enum DeckNodeCardStyle {
             return ["iphone.and.arrow.right.outward", "swift"]
         case .router:
             return ["arrow.triangle.branch"]
+        case .constant:
+            return ["character"]
         }
     }
 
@@ -1728,6 +2456,8 @@ private enum DeckNodeCardStyle {
             return .indigo
         case .router:
             return .orange
+        case .constant:
+            return .red
         }
     }
 
