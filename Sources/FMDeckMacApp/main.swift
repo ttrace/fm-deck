@@ -145,6 +145,9 @@ struct FMDeckMacAppEntry: App {
                     Button("Router Card") {
                         addStandaloneCard(type: .router, at: playmatCenterCanvasPoint())
                     }
+                    Button("Merge Card") {
+                        addStandaloneCard(type: .merge, at: playmatCenterCanvasPoint())
+                    }
                     Button("Constant Card") {
                         addStandaloneCard(type: .constant, at: playmatCenterCanvasPoint())
                     }
@@ -195,7 +198,7 @@ struct FMDeckMacAppEntry: App {
                             let isTypeMismatch = connectionHasTypeMismatch(connection)
                             ConnectionLine(start: start, end: end)
                                 .stroke(
-                                    isTypeMismatch ? .red.opacity(0.92) : .purple.opacity(0.75),
+                                    connectionStrokeColor(connection, isTypeMismatch: isTypeMismatch),
                                     style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
                                 )
                             if isTypeMismatch {
@@ -464,91 +467,147 @@ struct FMDeckMacAppEntry: App {
                         .onTapGesture { handleCardTap(.fixed(.output)) }
                     }
 
-                    ForEach($dynamicCards) { $card in
+                    ForEach(dynamicCards) { card in
+                        let cardID = card.id
                         if card.type == .constant {
                             ConstantDeckNodeCard(
                                 title: dynamicCardTitle(card.type),
-                                deckID: card.deckID,
-                                selectionStyle: selectionStyle(for: .dynamic(card.id)),
-                                label: $card.constantName,
-                                valueType: Binding(
-                                    get: { card.constantPayloadType },
-                                    set: { card.constantPayloadType = $0 }
-                                ),
-                                value: $card.constantValue,
+                                deckID: dynamicCardValue(id: cardID, keyPath: \.deckID, defaultValue: card.deckID),
+                                selectionStyle: selectionStyle(for: .dynamic(cardID)),
+                                label: bindingForDynamicCardField(id: cardID, keyPath: \.constantName, defaultValue: ""),
+                                valueType: bindingForDynamicCardConstantPayloadType(id: cardID),
+                                value: bindingForDynamicCardField(id: cardID, keyPath: \.constantValue, defaultValue: ""),
                                 onOutputPortPositionChanged: { point in
-                                    outputPortPointOverrides[.dynamic(card.id)] = viewToCanvas(point: point)
+                                    outputPortPointOverrides[.dynamic(cardID)] = viewToCanvas(point: point)
                                 },
                                 onOutputPortDragChanged: { value in
                                     beginOrUpdateConnectionDrag(
-                                        anchor: .source(.dynamic(card.id)),
+                                        anchor: .source(.dynamic(cardID)),
                                         dragValue: value,
                                         cardSize: cardSize
                                     )
                                 },
                                 onOutputPortDragEnded: { value in
                                     endConnectionDrag(
-                                        anchor: .source(.dynamic(card.id)),
+                                        anchor: .source(.dynamic(cardID)),
                                         dragValue: value,
                                         cardSize: cardSize
                                     )
                                 }
                             )
                             .frame(width: constantCardSize().width, height: constantCardSize().height)
-                            .position(card.position)
-                            .gesture(dynamicCardDragGesture(cardID: card.id), including: .gesture)
-                            .onTapGesture { handleCardTap(.dynamic(card.id)) }
-                        } else {
-                            DeckNodeCard(
-                                style: dynamicCardStyle(card.type),
+                            .position(dynamicCardValue(id: cardID, keyPath: \.position, defaultValue: card.position))
+                            .gesture(dynamicCardDragGesture(cardID: cardID), including: .gesture)
+                            .onTapGesture { handleCardTap(.dynamic(cardID)) }
+                        } else if card.type == .session {
+                            SessionDeckNodeCard(
                                 title: dynamicCardTitle(card.type),
-                                deckID: card.deckID,
-                                content: dynamicCardContent(card),
-                                selectionStyle: selectionStyle(for: .dynamic(card.id)),
-                                showInputPort: true,
-                                showOutputPort: true,
-                                inputPortTint: .teal,
-                                outputPortTint: .teal,
-                                outputPortLabel: dynamicOutputPortLabel(card.type),
-                                onInputPortPositionChanged: { _, point in
-                                    inputPortPointOverrides[ConnectionTarget.dynamic(card.id)] = viewToCanvas(point: point)
+                                deckID: dynamicCardValue(id: cardID, keyPath: \.deckID, defaultValue: card.deckID),
+                                selectionStyle: selectionStyle(for: .dynamic(cardID)),
+                                isRunning: false,
+                                runStartedAt: nil,
+                                lastRunDuration: nil,
+                                timeoutOption: $sessionTimeoutOption,
+                                customTimeoutSeconds: $sessionCustomTimeoutSeconds,
+                                messageValue: bindingForDynamicCardField(id: cardID, keyPath: \.sessionMessage, defaultValue: ""),
+                                schemaValue: bindingForDynamicCardField(id: cardID, keyPath: \.sessionSchema, defaultValue: ""),
+                                promptValue: bindingForDynamicCardField(id: cardID, keyPath: \.sessionPrompt, defaultValue: ""),
+                                isMessageConnected: hasIncomingConnection(to: .dynamic(cardID, port: .input)),
+                                isSchemaConnected: hasIncomingConnection(to: .dynamic(cardID, port: .schema)),
+                                isPromptConnected: hasIncomingConnection(to: .dynamic(cardID, port: .prompt)),
+                                onInputPortPositionChanged: { inputPort, point in
+                                    inputPortPointOverrides[ConnectionTarget.dynamic(cardID, port: inputPort)] = viewToCanvas(point: point)
                                 },
                                 onOutputPortPositionChanged: { point in
-                                    outputPortPointOverrides[.dynamic(card.id)] = viewToCanvas(point: point)
+                                    outputPortPointOverrides[.dynamic(cardID)] = viewToCanvas(point: point)
                                 },
-                                onInputPortDragChanged: { _, value in
+                                onInputPortDragChanged: { inputPort, value in
                                     beginOrUpdateInputPortConnectionDrag(
-                                        target: .dynamic(card.id),
+                                        target: .dynamic(cardID, port: inputPort),
                                         dragValue: value,
                                         cardSize: cardSize
                                     )
                                 },
-                                onInputPortDragEnded: { _, value in
+                                onInputPortDragEnded: { inputPort, value in
                                     endInputPortConnectionDrag(
-                                        target: .dynamic(card.id),
+                                        target: .dynamic(cardID, port: inputPort),
                                         dragValue: value,
                                         cardSize: cardSize
                                     )
                                 },
                                 onOutputPortDragChanged: { value in
                                     beginOrUpdateConnectionDrag(
-                                        anchor: .source(.dynamic(card.id)),
+                                        anchor: .source(.dynamic(cardID)),
                                         dragValue: value,
                                         cardSize: cardSize
                                     )
                                 },
                                 onOutputPortDragEnded: { value in
                                     endConnectionDrag(
-                                        anchor: .source(.dynamic(card.id)),
+                                        anchor: .source(.dynamic(cardID)),
                                         dragValue: value,
                                         cardSize: cardSize
                                     )
                                 }
                             )
-                            .frame(width: cardSize.width, height: cardSize.height)
-                            .position(card.position)
-                            .gesture(dynamicCardDragGesture(cardID: card.id), including: .gesture)
-                            .onTapGesture { handleCardTap(.dynamic(card.id)) }
+                            .frame(width: sessionCardSize.width, height: sessionCardSize.height)
+                            .position(dynamicCardValue(id: cardID, keyPath: \.position, defaultValue: card.position))
+                            .gesture(dynamicCardDragGesture(cardID: cardID), including: .gesture)
+                            .onTapGesture { handleCardTap(.dynamic(cardID)) }
+                        } else {
+                            let inputPorts: [ConnectionInputPort] = card.type == .merge ? mergeInputPorts(for: cardID) : [.default]
+                            let dynamicCardSize: CGSize = card.type == .merge ? mergeCardSize(for: cardID) : cardSize
+                            DeckNodeCard(
+                                style: dynamicCardStyle(card.type),
+                                title: dynamicCardTitle(card.type),
+                                deckID: dynamicCardValue(id: cardID, keyPath: \.deckID, defaultValue: card.deckID),
+                                content: dynamicCardContent(card),
+                                selectionStyle: selectionStyle(for: .dynamic(cardID)),
+                                showInputPort: true,
+                                showOutputPort: true,
+                                inputPortTint: .teal,
+                                outputPortTint: .teal,
+                                outputPortLabel: dynamicOutputPortLabel(card.type),
+                                inputPorts: inputPorts,
+                                onInputPortPositionChanged: { inputPort, point in
+                                    inputPortPointOverrides[ConnectionTarget.dynamic(cardID, port: inputPort)] = viewToCanvas(point: point)
+                                },
+                                onOutputPortPositionChanged: { point in
+                                    outputPortPointOverrides[.dynamic(cardID)] = viewToCanvas(point: point)
+                                },
+                                onInputPortDragChanged: { inputPort, value in
+                                    beginOrUpdateInputPortConnectionDrag(
+                                        target: .dynamic(cardID, port: inputPort),
+                                        dragValue: value,
+                                        cardSize: cardSize
+                                    )
+                                },
+                                onInputPortDragEnded: { inputPort, value in
+                                    endInputPortConnectionDrag(
+                                        target: .dynamic(cardID, port: inputPort),
+                                        dragValue: value,
+                                        cardSize: cardSize
+                                    )
+                                },
+                                onOutputPortDragChanged: { value in
+                                    beginOrUpdateConnectionDrag(
+                                        anchor: .source(.dynamic(cardID)),
+                                        dragValue: value,
+                                        cardSize: cardSize
+                                    )
+                                },
+                                onOutputPortDragEnded: { value in
+                                    endConnectionDrag(
+                                        anchor: .source(.dynamic(cardID)),
+                                        dragValue: value,
+                                        cardSize: cardSize
+                                    )
+                                }
+                            )
+                            .frame(width: dynamicCardSize.width, height: dynamicCardSize.height)
+                            .position(dynamicCardValue(id: cardID, keyPath: \.position, defaultValue: card.position))
+                            .gesture(dynamicCardDragGesture(cardID: cardID), including: .gesture)
+                            .onTapGesture { handleCardTap(.dynamic(cardID)) }
                         }
                     }
                 }
@@ -591,6 +650,9 @@ struct FMDeckMacAppEntry: App {
                     }
                     Button("Router Card") {
                         addStandaloneCard(type: .router, at: playmatCenterCanvasPoint())
+                    }
+                    Button("Merge Card") {
+                        addStandaloneCard(type: .merge, at: playmatCenterCanvasPoint())
                     }
                     Button("Constant Card") {
                         addStandaloneCard(type: .constant, at: playmatCenterCanvasPoint())
@@ -643,7 +705,7 @@ struct FMDeckMacAppEntry: App {
             }
             Spacer(minLength: 0)
         }
-        .frame(width: 450)
+        .frame(width: 350)
     }
 
     private var handToolTabBar: some View {
@@ -1407,7 +1469,19 @@ struct FMDeckMacAppEntry: App {
         outputRawJSON = payload.outputRawJSON
         payloadFieldDefinitions = payload.payloadFieldDefinitions
         schemaFieldDefinitions = payload.schemaFieldDefinitions
+        migrateDynamicSessionTargetPorts()
+        refreshAllMergeInputCounts()
         normalizeSelectedCards()
+    }
+
+    private func migrateDynamicSessionTargetPorts() {
+        for index in dynamicConnections.indices {
+            let target = dynamicConnections[index].target
+            guard case .dynamic(let id) = target.source else { continue }
+            guard target.port == .default else { continue }
+            guard dynamicCards.first(where: { $0.id == id })?.type == .session else { continue }
+            dynamicConnections[index].target.port = .input
+        }
     }
 
     private func openProjectFromPanel() {
@@ -1601,6 +1675,68 @@ struct FMDeckMacAppEntry: App {
         syncSelectedNodeFromPrimarySelection()
     }
 
+    private func dynamicCardValue<T>(id: UUID, keyPath: KeyPath<DynamicCard, T>, defaultValue: T) -> T {
+        dynamicCards.first(where: { $0.id == id })?[keyPath: keyPath] ?? defaultValue
+    }
+
+    private func bindingForDynamicCardField<T>(
+        id: UUID,
+        keyPath: WritableKeyPath<DynamicCard, T>,
+        defaultValue: T
+    ) -> Binding<T> {
+        Binding(
+            get: {
+                dynamicCards.first(where: { $0.id == id })?[keyPath: keyPath] ?? defaultValue
+            },
+            set: { newValue in
+                guard let index = dynamicCards.firstIndex(where: { $0.id == id }) else { return }
+                dynamicCards[index][keyPath: keyPath] = newValue
+            }
+        )
+    }
+
+    private func bindingForDynamicCardConstantPayloadType(id: UUID) -> Binding<PayloadValueType> {
+        Binding(
+            get: {
+                dynamicCards.first(where: { $0.id == id })?.constantPayloadType ?? .string
+            },
+            set: { newValue in
+                guard let index = dynamicCards.firstIndex(where: { $0.id == id }) else { return }
+                dynamicCards[index].constantPayloadType = newValue
+            }
+        )
+    }
+
+    private func mergeInputPorts(for cardID: UUID) -> [ConnectionInputPort] {
+        let count = max(2, dynamicCards.first(where: { $0.id == cardID })?.mergeInputCount ?? 2)
+        return (0..<count).map { .merge($0) }
+    }
+
+    private func refreshMergeInputCount(for cardID: UUID) {
+        guard let index = dynamicCards.firstIndex(where: { $0.id == cardID }) else { return }
+        guard dynamicCards[index].type == .merge else { return }
+        let connectedIndices = dynamicConnections.compactMap { connection -> Int? in
+            guard connection.target.source == .dynamic(cardID) else { return nil }
+            if connection.target.port == .default {
+                return 0
+            }
+            let port = connection.target.normalizedPort
+            if case .merge(let inputIndex) = port {
+                return inputIndex
+            }
+            return nil
+        }
+        let highestConnected = connectedIndices.max() ?? -1
+        let desiredCount = max(2, highestConnected + 2)
+        dynamicCards[index].mergeInputCount = desiredCount
+    }
+
+    private func refreshAllMergeInputCounts() {
+        for card in dynamicCards where card.type == .merge {
+            refreshMergeInputCount(for: card.id)
+        }
+    }
+
     private func handleCardTap(_ card: CardSelection) {
         if isMultiSelectModifierPressed() {
             if let index = selectedCards.firstIndex(of: card) {
@@ -1630,6 +1766,8 @@ struct FMDeckMacAppEntry: App {
             case .session:
                 selectedNode = .fm
             case .router:
+                selectedNode = .router
+            case .merge:
                 selectedNode = .router
             case .constant:
                 selectedNode = .input
@@ -1724,6 +1862,7 @@ struct FMDeckMacAppEntry: App {
             }
             return false
         }
+        refreshAllMergeInputCounts()
 
         inputPortPointOverrides = inputPortPointOverrides.filter { key, _ in
             if case .dynamic(let id) = key.source {
@@ -1775,6 +1914,8 @@ struct FMDeckMacAppEntry: App {
             return .session
         case .router:
             return .router
+        case .merge:
+            return .merge
         case .constant:
             return .constant
         }
@@ -1786,6 +1927,8 @@ struct FMDeckMacAppEntry: App {
             return "Session Card"
         case .router:
             return "Router Card"
+        case .merge:
+            return "Merge Card"
         case .constant:
             return "Constant Card"
         }
@@ -1797,6 +1940,8 @@ struct FMDeckMacAppEntry: App {
             return "dynamic session"
         case .router:
             return "dynamic router"
+        case .merge:
+            return "merge objects"
         case .constant:
             return "\(card.constantName): \(card.constantType) = \(card.constantValue.isEmpty ? "\"\"" : card.constantValue)"
         }
@@ -1808,6 +1953,8 @@ struct FMDeckMacAppEntry: App {
             return "result"
         case .router:
             return "result"
+        case .merge:
+            return "object"
         case .constant:
             return "value"
         }
@@ -1993,8 +2140,16 @@ struct FMDeckMacAppEntry: App {
             }
             return CGSize(width: 250, height: 184)
         case .dynamic(let id):
-            if dynamicCards.first(where: { $0.id == id })?.type == .constant {
-                return constantCardSize()
+            if let dynamicType = dynamicCards.first(where: { $0.id == id })?.type {
+                if dynamicType == .constant {
+                    return constantCardSize()
+                }
+                if dynamicType == .session {
+                    return sessionCardSize()
+                }
+                if dynamicType == .merge {
+                    return mergeCardSize(for: id)
+                }
             }
             return CGSize(width: 250, height: 184)
         }
@@ -2071,20 +2226,25 @@ struct FMDeckMacAppEntry: App {
         case .target(let target):
             _ = connect(source: .dynamic(configuredCard.id), target: target, replacingTarget: pendingConnection.detachedTarget)
         }
+        refreshAllMergeInputCounts()
         dismissPendingConnectionMenu()
     }
 
     private func availableCardTypesForPendingConnection() -> [DynamicCardType] {
-        guard let pendingConnection else { return [.session, .router, .constant] }
+        guard let pendingConnection else { return [.session, .router, .merge, .constant] }
         switch pendingConnection.anchor {
         case .source:
-            return [.session, .router, .constant]
+            return [.session, .router, .merge, .constant]
         case .target(let target):
             switch target.normalizedPort {
             case .prompt:
                 return [.constant]
-            case .default, .input, .schema:
-                return [.session, .router, .constant]
+            case .schema:
+                return []
+            case .default, .input:
+                return [.session, .router, .merge, .constant]
+            case .merge:
+                return [.session, .router, .merge, .constant]
             }
         }
     }
@@ -2155,17 +2315,32 @@ struct FMDeckMacAppEntry: App {
         }
         removeConnection(to: target)
         dynamicConnections.append(DynamicConnection(source: source, target: target))
+        if case .dynamic(let id) = target.source {
+            refreshMergeInputCount(for: id)
+        }
         return .connected
     }
 
     private func isConnectionAllowed(source: ConnectionSource, target: ConnectionTarget) -> Bool {
-        if source == .fixed(.schema) {
-            return target == .fixed(.fm, port: .schema)
-        }
-        if target == .fixed(.fm, port: .schema) {
+        if isSessionSchemaTarget(target) {
             return source == .fixed(.schema)
         }
+        if source == .fixed(.schema) {
+            return false
+        }
         return true
+    }
+
+    private func isSessionSchemaTarget(_ target: ConnectionTarget) -> Bool {
+        if target == .fixed(.fm, port: .schema) {
+            return true
+        }
+        if case .dynamic(let id) = target.source,
+           target.normalizedPort == .schema,
+           dynamicCards.first(where: { $0.id == id })?.type == .session {
+            return true
+        }
+        return false
     }
 
     private func wouldCreateCycle(
@@ -2218,6 +2393,9 @@ struct FMDeckMacAppEntry: App {
 
     private func removeConnection(to target: ConnectionTarget) {
         dynamicConnections.removeAll { $0.target == target }
+        if case .dynamic(let id) = target.source {
+            refreshMergeInputCount(for: id)
+        }
     }
 
     private func shouldRenderConnection(_ connection: DynamicConnection) -> Bool {
@@ -2289,10 +2467,31 @@ struct FMDeckMacAppEntry: App {
                 ConnectionTarget(source: source, port: .schema),
                 ConnectionTarget(source: source, port: .prompt)
             ]
+        case .dynamic(let id):
+            guard let card = dynamicCards.first(where: { $0.id == id }) else { return [] }
+            if card.type == .session {
+                return [
+                    ConnectionTarget(source: source, port: .input),
+                    ConnectionTarget(source: source, port: .schema),
+                    ConnectionTarget(source: source, port: .prompt)
+                ]
+            }
+            if card.type == .merge {
+                return mergeInputPorts(for: id).map { ConnectionTarget(source: source, port: $0) }
+            }
+            guard hasInputPort(ConnectionTarget(source: source, port: .default)) else { return [] }
+            return [ConnectionTarget(source: source, port: .default)]
         default:
             guard hasInputPort(ConnectionTarget(source: source, port: .default)) else { return [] }
             return [ConnectionTarget(source: source, port: .default)]
         }
+    }
+
+    private func normalizedDynamicInputPort(_ port: ConnectionInputPort, for card: DynamicCard) -> ConnectionInputPort {
+        if card.type == .merge, port == .default {
+            return .merge(0)
+        }
+        return port
     }
 
     private func hasInputPort(_ target: ConnectionTarget) -> Bool {
@@ -2309,8 +2508,20 @@ struct FMDeckMacAppEntry: App {
             return normalizedPort == .default
         case .dynamic(let id):
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return false }
-            guard card.type != .constant else { return false }
-            return normalizedPort == .default
+            let port = normalizedDynamicInputPort(normalizedPort, for: card)
+            switch card.type {
+            case .constant:
+                return false
+            case .session:
+                return [.default, .input, .schema, .prompt].contains(port)
+            case .router:
+                return port == .input || port == .default
+            case .merge:
+                if case .merge(let index) = port {
+                    return index >= 0 && index < max(2, card.mergeInputCount)
+                }
+                return false
+            }
         }
     }
 
@@ -2332,7 +2543,7 @@ struct FMDeckMacAppEntry: App {
             switch card.type {
             case .constant:
                 return card.constantPayloadType
-            case .session, .router:
+            case .session, .router, .merge:
                 return .object
             }
         }
@@ -2347,6 +2558,8 @@ struct FMDeckMacAppEntry: App {
                     return .string
                 case .input, .schema, .default:
                     return .object
+                case .merge:
+                    return .object
                 }
             }
             if node == .schema {
@@ -2355,7 +2568,22 @@ struct FMDeckMacAppEntry: App {
             return .object
         case .dynamic(let id):
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
-            return card.type == .constant ? nil : .object
+            let port = normalizedDynamicInputPort(target.normalizedPort, for: card)
+            switch card.type {
+            case .constant:
+                return nil
+            case .session:
+                switch port {
+                case .prompt:
+                    return .string
+                case .input, .schema, .default:
+                    return .object
+                case .merge:
+                    return .object
+                }
+            case .router, .merge:
+                return .object
+            }
         }
     }
 
@@ -2365,6 +2593,31 @@ struct FMDeckMacAppEntry: App {
             return false
         }
         return sourceType != targetType
+    }
+
+    private func connectionStrokeColor(_ connection: DynamicConnection, isTypeMismatch: Bool) -> Color {
+        if isTypeMismatch {
+            return .red.opacity(0.92)
+        }
+        if isSchemaFlow(connection) {
+            return .teal.opacity(0.82)
+        }
+        return .blue.opacity(0.82)
+    }
+
+    private func isSchemaFlow(_ connection: DynamicConnection) -> Bool {
+        if connection.source == .fixed(.schema) {
+            return true
+        }
+        if connection.target == .fixed(.fm, port: .schema) {
+            return true
+        }
+        if case .dynamic(let id) = connection.target.source,
+           connection.target.normalizedPort == .schema,
+           dynamicCards.first(where: { $0.id == id })?.type == .session {
+            return true
+        }
+        return false
     }
 
     private func cardCenter(for source: ConnectionSource) -> CGPoint? {
@@ -2397,6 +2650,12 @@ struct FMDeckMacAppEntry: App {
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
             if card.type == .constant {
                 return constantCardSize()
+            }
+            if card.type == .session {
+                return sessionCardSize()
+            }
+            if card.type == .merge {
+                return mergeCardSize(for: id)
             }
             return defaultCardSize
         }
@@ -2452,6 +2711,26 @@ struct FMDeckMacAppEntry: App {
             let offset = (CGFloat(index) - 1) * spacing
             return CGPoint(x: base.x, y: base.y + offset)
         }
+        if case .dynamic(let id) = target.source,
+           dynamicCards.first(where: { $0.id == id })?.type == .session {
+            let resolvedPort: ConnectionInputPort = normalizedPort == .default ? .input : normalizedPort
+            let orderedPorts: [ConnectionInputPort] = [.input, .schema, .prompt]
+            guard let index = orderedPorts.firstIndex(of: resolvedPort) else { return nil }
+            let spacing: CGFloat = 24
+            let offset = (CGFloat(index) - 1) * spacing
+            return CGPoint(x: base.x, y: base.y + offset)
+        }
+        if case .dynamic(let id) = target.source,
+           let card = dynamicCards.first(where: { $0.id == id }),
+           card.type == .merge {
+            let resolvedPort = normalizedDynamicInputPort(normalizedPort, for: card)
+            let inputPorts = mergeInputPorts(for: id)
+            guard let index = inputPorts.firstIndex(of: resolvedPort) else { return nil }
+            let spacing: CGFloat = 24
+            let centerIndex = CGFloat(inputPorts.count - 1) * 0.5
+            let offset = (CGFloat(index) - centerIndex) * spacing
+            return CGPoint(x: base.x, y: base.y + offset)
+        }
 
         return base
     }
@@ -2489,22 +2768,35 @@ struct FMDeckMacAppEntry: App {
         guard !routerInputs.isEmpty else { return [] }
 
         for source in routerInputs {
-            if source == .fixed(.fm) {
-                let hasSchemaOnSession = dynamicConnections.contains {
-                    $0.target == .fixed(.fm, port: .schema)
-                }
-                if hasSchemaOnSession {
-                    return schemaOutputLabels()
-                }
+            if sessionSourceHasSchemaConnection(source) {
+                return schemaOutputLabels()
             }
         }
         return []
+    }
+
+    private func sessionSourceHasSchemaConnection(_ source: ConnectionSource) -> Bool {
+        switch source {
+        case .fixed(.fm):
+            return dynamicConnections.contains { $0.target == .fixed(.fm, port: .schema) }
+        case .dynamic(let id):
+            guard dynamicCards.first(where: { $0.id == id })?.type == .session else { return false }
+            return dynamicConnections.contains { $0.target == .dynamic(id, port: .schema) }
+        default:
+            return false
+        }
     }
 
     private func routerCardSize() -> CGSize {
         let extraRows = routerOutputLabelsForConnectedSchema().count
         let height = 128 + (CGFloat(extraRows) * 22)
         return CGSize(width: 250, height: min(height, 340))
+    }
+
+    private func mergeCardSize(for cardID: UUID) -> CGSize {
+        let inputCount = mergeInputPorts(for: cardID).count
+        let height = 128 + (CGFloat(inputCount) * 22)
+        return CGSize(width: 250, height: min(max(height, 184), 360))
     }
 
     private func adjustInputCardCenterForHeightChange(oldFieldCount: Int, newFieldCount: Int) {
@@ -2629,63 +2921,107 @@ struct FMDeckMacAppEntry: App {
             throw PipelineRunError.modelUnavailable(reason: describeModelAvailability(model.availability))
         }
 
-        let promptText = resolveSessionPromptText()
-        let messageText = resolveSessionMessageText()
-        if messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw PipelineRunError.missingMessage
-        }
-
-        let schema = try sessionGenerationSchemaIfConnected()
-        let session = LanguageModelSession(
+        var fixedSessionResult: [String: Any]? = nil
+        var dynamicSessionResults: [UUID: [String: Any]] = [:]
+        let outputSource = incomingSource(for: .fixed(.output)) ?? .fixed(.fm)
+        guard let finalObject = try await resolveRuntimeObjectDuringRun(
+            from: outputSource,
             model: model,
-            instructions: promptText.isEmpty ? nil : promptText
-        )
-
-        let sessionObject: [String: Any]
-        if let schema {
-            let response = try await session.respond(to: messageText, schema: schema)
-            let jsonText = response.content.jsonString
-            sessionObject = parseTopLevelJSONObject(from: jsonText) ?? ["message": jsonText]
-        } else {
-            let response = try await session.respond(to: messageText)
-            sessionObject = ["message": response.content]
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults
+        ) else {
+            throw PipelineRunError.outputEncodingFailed
         }
-
-        let outputSource = incomingSource(for: .fixed(.output))
-        let finalObject = outputSource.flatMap { resolveRuntimeObject(from: $0, sessionResult: sessionObject) } ?? sessionObject
         guard let outputJSON = prettifiedJSONString(from: finalObject) else {
             throw PipelineRunError.outputEncodingFailed
         }
         return (outputJSON, "run completed")
     }
 
-    private func resolveSessionPromptText() -> String {
-        if let source = incomingSource(for: .fixed(.fm, port: .prompt)),
-           let text = resolveTextInput(from: source, preferredKeys: ["prompt", "text"]) {
-            return text
+    private func runSession(
+        model: SystemLanguageModel,
+        promptText: String,
+        messageText: String,
+        schema: GenerationSchema?
+    ) async throws -> [String: Any] {
+        let session = LanguageModelSession(
+            model: model,
+            instructions: promptText.isEmpty ? nil : promptText
+        )
+        if let schema {
+            let response = try await session.respond(to: messageText, schema: schema)
+            let jsonText = response.content.jsonString
+            return parseTopLevelJSONObject(from: jsonText) ?? ["message": jsonText]
         }
-        return fmPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let response = try await session.respond(to: messageText)
+        return ["message": response.content]
     }
 
-    private func resolveSessionMessageText() -> String {
-        if let source = incomingSource(for: .fixed(.fm, port: .input)),
-           let text = resolveTextInput(from: source, preferredKeys: ["message", "userMessage", "text", "input"]) {
+    private func resolveSessionPromptTextDuringRun(
+        targetSource: ConnectionSource,
+        fallbackText: String,
+        model: SystemLanguageModel,
+        fixedSessionResult: inout [String: Any]?,
+        dynamicSessionResults: inout [UUID: [String: Any]]
+    ) async throws -> String {
+        if let source = incomingSource(for: ConnectionTarget(source: targetSource, port: .prompt)),
+           let text = try await resolveTextInputDuringRun(
+            from: source,
+            preferredKeys: ["prompt", "text"],
+            model: model,
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults
+           ) {
             return text
         }
-        let fallback = sessionMessageDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return fallbackText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func resolveSessionMessageTextDuringRun(
+        targetSource: ConnectionSource,
+        fallbackText: String,
+        model: SystemLanguageModel,
+        fixedSessionResult: inout [String: Any]?,
+        dynamicSessionResults: inout [UUID: [String: Any]]
+    ) async throws -> String {
+        if let source = incomingSource(for: ConnectionTarget(source: targetSource, port: .input)),
+           let text = try await resolveTextInputDuringRun(
+            from: source,
+            preferredKeys: ["message", "userMessage", "text", "input"],
+            model: model,
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults
+           ) {
+            return text
+        }
+        let fallback = fallbackText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !fallback.isEmpty {
             return fallback
         }
-        let payload = payloadJSONObject()
-        if let preferred = payload["userMessage"] as? String,
-           !preferred.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return preferred
+        if case .fixed(.fm) = targetSource {
+            let payload = payloadJSONObject()
+            if let preferred = payload["userMessage"] as? String,
+               !preferred.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return preferred
+            }
+            return prettifiedJSONString(from: payload) ?? ""
         }
-        return prettifiedJSONString(from: payload) ?? ""
+        return ""
     }
 
-    private func resolveTextInput(from source: ConnectionSource, preferredKeys: [String]) -> String? {
-        guard let object = resolveRuntimeObject(from: source, sessionResult: nil) else { return nil }
+    private func resolveTextInputDuringRun(
+        from source: ConnectionSource,
+        preferredKeys: [String],
+        model: SystemLanguageModel,
+        fixedSessionResult: inout [String: Any]?,
+        dynamicSessionResults: inout [UUID: [String: Any]]
+    ) async throws -> String? {
+        guard let object = try await resolveRuntimeObjectDuringRun(
+            from: source,
+            model: model,
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults
+        ) else { return nil }
         for key in preferredKeys {
             if let value = object[key] as? String {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2703,9 +3039,172 @@ struct FMDeckMacAppEntry: App {
         return prettifiedJSONString(from: object)
     }
 
-    private func sessionGenerationSchemaIfConnected() throws -> GenerationSchema? {
-        guard incomingSource(for: .fixed(.fm, port: .schema)) != nil else { return nil }
+    private func sessionGenerationSchemaIfConnected(for targetSource: ConnectionSource) throws -> GenerationSchema? {
+        guard incomingSource(for: ConnectionTarget(source: targetSource, port: .schema)) != nil else { return nil }
         return try makeGenerationSchema(from: schemaFieldDefinitions)
+    }
+
+    private func resolveRuntimeObjectDuringRun(
+        from source: ConnectionSource,
+        model: SystemLanguageModel,
+        fixedSessionResult: inout [String: Any]?,
+        dynamicSessionResults: inout [UUID: [String: Any]],
+        depth: Int = 0
+    ) async throws -> [String: Any]? {
+        guard depth < 24 else { return nil }
+
+        switch source {
+        case .fixed(let node):
+            switch node {
+            case .input:
+                return payloadJSONObject()
+            case .schema:
+                return payloadSchemaJSONObject()
+            case .fm:
+                if let cached = fixedSessionResult {
+                    return cached
+                }
+                let promptText = try await resolveSessionPromptTextDuringRun(
+                    targetSource: .fixed(.fm),
+                    fallbackText: fmPromptDraft,
+                    model: model,
+                    fixedSessionResult: &fixedSessionResult,
+                    dynamicSessionResults: &dynamicSessionResults
+                )
+                let messageText = try await resolveSessionMessageTextDuringRun(
+                    targetSource: .fixed(.fm),
+                    fallbackText: sessionMessageDraft,
+                    model: model,
+                    fixedSessionResult: &fixedSessionResult,
+                    dynamicSessionResults: &dynamicSessionResults
+                )
+                if messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    throw PipelineRunError.missingMessage
+                }
+                let schema = try sessionGenerationSchemaIfConnected(for: .fixed(.fm))
+                let result = try await runSession(
+                    model: model,
+                    promptText: promptText,
+                    messageText: messageText,
+                    schema: schema
+                )
+                fixedSessionResult = result
+                return result
+            case .router:
+                let upstream = incomingSource(for: .fixed(.router))
+                let input = if let upstream {
+                    try await resolveRuntimeObjectDuringRun(
+                        from: upstream,
+                        model: model,
+                        fixedSessionResult: &fixedSessionResult,
+                        dynamicSessionResults: &dynamicSessionResults,
+                        depth: depth + 1
+                    )
+                } else {
+                    try await resolveRuntimeObjectDuringRun(
+                        from: .fixed(.fm),
+                        model: model,
+                        fixedSessionResult: &fixedSessionResult,
+                        dynamicSessionResults: &dynamicSessionResults,
+                        depth: depth + 1
+                    )
+                }
+                guard let input else { return nil }
+                return applyRouterOutputs(to: input)
+            case .output:
+                return parseTopLevelJSONObject(from: outputRawJSON)
+            }
+        case .dynamic(let id):
+            guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
+            switch card.type {
+            case .constant:
+                let key = card.constantName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "value" : card.constantName
+                return [key: convertPayloadValue(type: card.constantPayloadType, rawText: card.constantValue)]
+            case .session:
+                if let cached = dynamicSessionResults[id] {
+                    return cached
+                }
+                let promptText = try await resolveSessionPromptTextDuringRun(
+                    targetSource: .dynamic(id),
+                    fallbackText: card.sessionPrompt,
+                    model: model,
+                    fixedSessionResult: &fixedSessionResult,
+                    dynamicSessionResults: &dynamicSessionResults
+                )
+                let messageText = try await resolveSessionMessageTextDuringRun(
+                    targetSource: .dynamic(id),
+                    fallbackText: card.sessionMessage,
+                    model: model,
+                    fixedSessionResult: &fixedSessionResult,
+                    dynamicSessionResults: &dynamicSessionResults
+                )
+                if messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    throw PipelineRunError.missingMessage
+                }
+                let schema = try sessionGenerationSchemaIfConnected(for: .dynamic(id))
+                let result = try await runSession(
+                    model: model,
+                    promptText: promptText,
+                    messageText: messageText,
+                    schema: schema
+                )
+                dynamicSessionResults[id] = result
+                return result
+            case .router:
+                let upstream = incomingSource(for: .dynamic(id))
+                let input = if let upstream {
+                    try await resolveRuntimeObjectDuringRun(
+                        from: upstream,
+                        model: model,
+                        fixedSessionResult: &fixedSessionResult,
+                        dynamicSessionResults: &dynamicSessionResults,
+                        depth: depth + 1
+                    )
+                } else {
+                    try await resolveRuntimeObjectDuringRun(
+                        from: .fixed(.fm),
+                        model: model,
+                        fixedSessionResult: &fixedSessionResult,
+                        dynamicSessionResults: &dynamicSessionResults,
+                        depth: depth + 1
+                    )
+                }
+                guard let input else { return nil }
+                return applyRouterOutputs(to: input)
+            case .merge:
+                var merged: [String: Any] = [:]
+                let sources = mergeInputsForCard(id)
+                for upstream in sources {
+                    if let object = try await resolveRuntimeObjectDuringRun(
+                        from: upstream,
+                        model: model,
+                        fixedSessionResult: &fixedSessionResult,
+                        dynamicSessionResults: &dynamicSessionResults,
+                        depth: depth + 1
+                    ) {
+                        for (key, value) in object {
+                            merged[key] = value
+                        }
+                    }
+                }
+                return merged
+            }
+        }
+    }
+
+    private func mergeInputsForCard(_ cardID: UUID) -> [ConnectionSource] {
+        let ports = mergeInputPorts(for: cardID)
+        var result: [ConnectionSource] = []
+        for (index, port) in ports.enumerated() {
+            if let source = incomingSource(for: .dynamic(cardID, port: port)) {
+                result.append(source)
+                continue
+            }
+            if index == 0, let fallback = incomingSource(for: .dynamic(cardID, port: .default)) {
+                result.append(fallback)
+            }
+        }
+        return result
     }
 
     private func makeGenerationSchema(from fields: [PayloadFieldDefinition]) throws -> GenerationSchema {
@@ -2801,6 +3300,16 @@ struct FMDeckMacAppEntry: App {
                 let input = upstream.flatMap { resolveRuntimeObject(from: $0, sessionResult: sessionResult, depth: depth + 1) } ?? sessionResult
                 guard let input else { return nil }
                 return applyRouterOutputs(to: input)
+            case .merge:
+                var merged: [String: Any] = [:]
+                for upstream in mergeInputsForCard(id) {
+                    if let object = resolveRuntimeObject(from: upstream, sessionResult: sessionResult, depth: depth + 1) {
+                        for (key, value) in object {
+                            merged[key] = value
+                        }
+                    }
+                }
+                return merged
             }
         }
     }
@@ -3196,6 +3705,7 @@ private struct DeckIOMessage: Identifiable {
 private enum DynamicCardType: String, Codable {
     case session
     case router
+    case merge
     case constant
 }
 
@@ -3208,6 +3718,25 @@ private struct DynamicCard: Identifiable, Codable {
     var constantName: String
     var constantType: String
     var constantValue: String
+    var mergeInputCount: Int
+    var sessionMessage: String
+    var sessionSchema: String
+    var sessionPrompt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case type
+        case positionX
+        case positionY
+        case deckID
+        case constantName
+        case constantType
+        case constantValue
+        case mergeInputCount
+        case sessionMessage
+        case sessionSchema
+        case sessionPrompt
+    }
 
     init(id: UUID = UUID(), type: DynamicCardType, position: CGPoint) {
         self.id = id
@@ -3218,6 +3747,26 @@ private struct DynamicCard: Identifiable, Codable {
         self.constantName = "prompt"
         self.constantType = "string"
         self.constantValue = ""
+        self.mergeInputCount = 2
+        self.sessionMessage = ""
+        self.sessionSchema = ""
+        self.sessionPrompt = ""
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        type = try container.decodeIfPresent(DynamicCardType.self, forKey: .type) ?? .session
+        positionX = try container.decodeIfPresent(Double.self, forKey: .positionX) ?? 0
+        positionY = try container.decodeIfPresent(Double.self, forKey: .positionY) ?? 0
+        deckID = try container.decodeIfPresent(String.self, forKey: .deckID) ?? "\(type.rawValue)_\(id.uuidString.lowercased().prefix(6))"
+        constantName = try container.decodeIfPresent(String.self, forKey: .constantName) ?? "prompt"
+        constantType = try container.decodeIfPresent(String.self, forKey: .constantType) ?? PayloadValueType.string.rawValue
+        constantValue = try container.decodeIfPresent(String.self, forKey: .constantValue) ?? ""
+        mergeInputCount = max(2, try container.decodeIfPresent(Int.self, forKey: .mergeInputCount) ?? 2)
+        sessionMessage = try container.decodeIfPresent(String.self, forKey: .sessionMessage) ?? ""
+        sessionSchema = try container.decodeIfPresent(String.self, forKey: .sessionSchema) ?? ""
+        sessionPrompt = try container.decodeIfPresent(String.self, forKey: .sessionPrompt) ?? ""
     }
 
     var position: CGPoint {
@@ -3239,11 +3788,12 @@ private enum ConnectionSource: Codable, Hashable {
     case dynamic(UUID)
 }
 
-private enum ConnectionInputPort: String, Codable, Hashable, CaseIterable {
+private enum ConnectionInputPort: Codable, Hashable {
     case `default`
     case input
     case schema
     case prompt
+    case merge(Int)
 
     var label: String {
         switch self {
@@ -3255,7 +3805,50 @@ private enum ConnectionInputPort: String, Codable, Hashable, CaseIterable {
             return "schema"
         case .prompt:
             return "prompt"
+        case .merge(let index):
+            return "object \(index + 1)"
         }
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        switch raw {
+        case "default":
+            self = .default
+        case "input":
+            self = .input
+        case "schema":
+            self = .schema
+        case "prompt":
+            self = .prompt
+        default:
+            if raw.hasPrefix("merge:"),
+               let index = Int(raw.dropFirst("merge:".count)) {
+                self = .merge(max(0, index))
+            } else {
+                self = .default
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        let raw: String = {
+            switch self {
+            case .default:
+                return "default"
+            case .input:
+                return "input"
+            case .schema:
+                return "schema"
+            case .prompt:
+                return "prompt"
+            case .merge(let index):
+                return "merge:\(index)"
+            }
+        }()
+        try container.encode(raw)
     }
 }
 
@@ -4178,6 +4771,8 @@ private struct SessionDeckNodeCard: View {
             return .blue
         case .default:
             return .teal
+        case .merge:
+            return .blue
         }
     }
 
@@ -4197,7 +4792,7 @@ private struct SessionDeckNodeCard: View {
                             onInputPortPositionChanged?(port, point)
                         }
                     )
-                    .offset(x: -19)
+                    .offset(x: -7)
                     .highPriorityGesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .named(playmatCoordinateSpaceName))
                             .onChanged { dragValue in
@@ -4539,6 +5134,7 @@ private enum DeckNodeCardStyle {
     case session
     case output
     case router
+    case merge
     case constant
 
     var symbolNames: [String] {
@@ -4553,6 +5149,8 @@ private enum DeckNodeCardStyle {
             return ["iphone.and.arrow.right.outward", "swift"]
         case .router:
             return ["arrow.triangle.branch"]
+        case .merge:
+            return ["arrow.trianglehead.merge"]
         case .constant:
             return ["character"]
         }
@@ -4569,6 +5167,8 @@ private enum DeckNodeCardStyle {
         case .output:
             return .indigo
         case .router:
+            return .orange
+        case .merge:
             return .orange
         case .constant:
             return .red
