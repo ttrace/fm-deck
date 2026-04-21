@@ -1,0 +1,225 @@
+{
+  "decks" : [
+
+  ],
+  "deletedFixedNodes" : [
+    "fm",
+    "router"
+  ],
+  "dynamicCards" : [
+    {
+      "constantName" : "prompt",
+      "constantType" : "string",
+      "constantValue" : "あなたは固有名詞抽出装置です。\nuserMessageの文から固有名詞を抽出して、names:[\"name\",\"name2\"]に出力します。",
+      "deckID" : "constant_288cc7",
+      "id" : "288CC7DB-5DFF-4CE6-88A1-877EE4802F83",
+      "mergeInputCount" : 2,
+      "positionX" : 288.4504095923875,
+      "positionY" : 403.0252599865038,
+      "sessionMessage" : "",
+      "sessionPrompt" : "",
+      "sessionSchema" : "",
+      "type" : "constant"
+    },
+    {
+      "constantName" : "prompt",
+      "constantType" : "string",
+      "constantValue" : "",
+      "deckID" : "session_b283f9",
+      "id" : "B283F90B-0DE4-4B2E-A61D-12A068213E82",
+      "mergeInputCount" : 2,
+      "positionX" : 898.6103375867766,
+      "positionY" : 409.95124553967867,
+      "sessionMessage" : "",
+      "sessionPrompt" : "",
+      "sessionSchema" : "",
+      "type" : "session"
+    },
+    {
+      "constantName" : "prompt",
+      "constantType" : "string",
+      "constantValue" : "あなたは固有名詞抽出装置です。\nuserMessageの文から固有名詞を抽出して、names:[\"name\",\"name2\"]に出力します。\nnameは、userMessageで言及された重要さの順に並べます。",
+      "deckID" : "constant_2b1f93",
+      "id" : "2B1F9334-A3B9-4FAD-B5A3-80011F3C3E6F",
+      "mergeInputCount" : 2,
+      "positionX" : 276.4043106074938,
+      "positionY" : 653.8880822480207,
+      "sessionMessage" : "",
+      "sessionPrompt" : "",
+      "sessionSchema" : "",
+      "type" : "constant"
+    },
+    {
+      "constantName" : "prompt",
+      "constantType" : "string",
+      "constantValue" : "",
+      "deckID" : "session_75f313",
+      "id" : "75F313FD-2B70-4DC5-9E69-F0D20344522E",
+      "mergeInputCount" : 2,
+      "positionX" : 897.8974953252886,
+      "positionY" : 74.2404200133141,
+      "sessionMessage" : "",
+      "sessionPrompt" : "",
+      "sessionSchema" : "",
+      "type" : "session"
+    }
+  ],
+  "dynamicConnections" : [
+    {
+      "id" : "CDB3DCCA-43A1-4294-ABEB-3810BCE18247",
+      "source" : {
+        "fixed" : {
+          "_0" : "schema"
+        }
+      },
+      "target" : {
+        "port" : "schema",
+        "source" : {
+          "dynamic" : {
+            "_0" : "B283F90B-0DE4-4B2E-A61D-12A068213E82"
+          }
+        }
+      }
+    },
+    {
+      "id" : "D3371328-580D-45BB-86BA-627B69291D39",
+      "source" : {
+        "dynamic" : {
+          "_0" : "2B1F9334-A3B9-4FAD-B5A3-80011F3C3E6F"
+        }
+      },
+      "target" : {
+        "port" : "prompt",
+        "source" : {
+          "dynamic" : {
+            "_0" : "B283F90B-0DE4-4B2E-A61D-12A068213E82"
+          }
+        }
+      }
+    },
+    {
+      "id" : "6FD943B3-F283-4864-BAF3-0F6E7F04CE53",
+      "source" : {
+        "fixed" : {
+          "_0" : "input"
+        }
+      },
+      "target" : {
+        "port" : "input",
+        "source" : {
+          "dynamic" : {
+            "_0" : "B283F90B-0DE4-4B2E-A61D-12A068213E82"
+          }
+        }
+      }
+    },
+    {
+      "id" : "2D5FF68A-072D-41A6-9D49-44527ABFBDBC",
+      "source" : {
+        "fixed" : {
+          "_0" : "input"
+        }
+      },
+      "target" : {
+        "port" : "input",
+        "source" : {
+          "dynamic" : {
+            "_0" : "75F313FD-2B70-4DC5-9E69-F0D20344522E"
+          }
+        }
+      }
+    },
+    {
+      "id" : "5AFA5960-B5CD-492B-B39A-E4C1EA81D097",
+      "source" : {
+        "fixed" : {
+          "_0" : "schema"
+        }
+      },
+      "target" : {
+        "port" : "schema",
+        "source" : {
+          "dynamic" : {
+            "_0" : "75F313FD-2B70-4DC5-9E69-F0D20344522E"
+          }
+        }
+      }
+    },
+    {
+      "id" : "B990BE9A-98D6-4207-A1B9-4A62A03581A6",
+      "source" : {
+        "dynamic" : {
+          "_0" : "288CC7DB-5DFF-4CE6-88A1-877EE4802F83"
+        }
+      },
+      "target" : {
+        "port" : "prompt",
+        "source" : {
+          "dynamic" : {
+            "_0" : "75F313FD-2B70-4DC5-9E69-F0D20344522E"
+          }
+        }
+      }
+    },
+    {
+      "id" : "2E1BCFF7-838E-4234-993C-9D195E9C54FC",
+      "source" : {
+        "dynamic" : {
+          "_0" : "B283F90B-0DE4-4B2E-A61D-12A068213E82"
+        }
+      },
+      "target" : {
+        "port" : "default",
+        "source" : {
+          "fixed" : {
+            "_0" : "output"
+          }
+        }
+      }
+    }
+  ],
+  "fmDeckKindDraft" : "schema",
+  "fmNameDraft" : "Session Card",
+  "fmNotesDraft" : "",
+  "fmPromptDraft" : "",
+  "inputCardX" : 274.30712123189403,
+  "inputCardY" : -82.61120708537052,
+  "outputCardX" : 1479.3898721868775,
+  "outputCardY" : 224.53343984745067,
+  "outputRawJSON" : "{\n  \"names\" : [\n    \"Donald J. Trump\",\n    \"Barack Hussein Obama\",\n    \"Sleepy Joe Biden\",\n    \"Israel\",\n    \"The Middle East\",\n    \"U.S. Military Bases\",\n    \"Washington Post\",\n    \"David Ignatius\"\n  ]\n}",
+  "outputViewerMode" : "jsonForm",
+  "payloadFieldDefinitions" : [
+    {
+      "defaultValue" : "Donald J. Trump *+\n@reaDonaldTrump\nThe DEAL that we are making with Iran will be FAR BETTER than\nthe JCPOA, commonly referred to as \"The Iran Nuclear Deal,\"\npenned by Barack Hussein Obama and Sleepy Joe Biden, one of\nthe Worst Deals ever made having to do with the Security of our\nCountry. It was a guaranteed Road to a Nuclear Weapon, which\nwill not, and cannot, happen with the Deal we're working on. They\nactually gave $1.7 Billion Dollars in \"GREEN\" Cash, loaded into a\nBoeing 757, and flown to Iran for Iranian leadership to spend\nanyway they saw fit. He emptied out all of the Cash from Banks\nin D.C., Virginia, and Maryland. Those Bankers said they've never\nseen anything like it before. In addition, Hundreds of Billions of\nDollars was paid to Iran. If I did not terminate that \"Deal,\" Nuclear\nWeapons would have been used on Israel, and all over the Middle\nEast, including our cherished U.S. Military Bases. The Fake News,\nlike Lightweight Washington Post \"Journalist\" David Ignatius,\nloves to talk about the JCPOA, knowing that it was DANGEROUS,\nand a Complete Embarrassment to our Country. If a Deal\nhappens under \"TRUMP,\" it will guarantee Peace, Security, and\nSafety, not only for Israel and the Middle East, but for Europe,\nAmerica, and everywhere else. It will be something that the entire\nWorld will be proud of, instead of the years of Embarrassment\nand Humiliation that we have been forced to suffer due to\nincompetent and cowardly leadership! President DONALD J.\nTRUMP\n866 ReTruths 2.82k Likes\nApr 20,2026, 1:35 PM　",
+      "description" : "",
+      "id" : "F5C3A008-EECE-45B3-9F38-14C817E334D1",
+      "isRequired" : true,
+      "name" : "userMessage",
+      "type" : "string"
+    }
+  ],
+  "routerCardX" : 1051.60890625,
+  "routerCardY" : 110.76571028753622,
+  "routingJSONPath" : "$",
+  "routingMode" : "full",
+  "schemaCardX" : 288.454783661429,
+  "schemaCardY" : 113.67001526893847,
+  "schemaFieldDefinitions" : [
+    {
+      "defaultValue" : "[\"Donald Trump\",\"Obama\"]",
+      "description" : "固有名詞の配列",
+      "id" : "D1F93489-E95D-48B7-B8C3-1F51D87E5677",
+      "isRequired" : true,
+      "name" : "names",
+      "type" : "arrayString"
+    }
+  ],
+  "schemaVersion" : 1,
+  "selectedNode" : "output",
+  "sessionCardX" : 914.2756024294075,
+  "sessionCardY" : 79.75567014466971,
+  "sessionCustomTimeoutSeconds" : "30",
+  "sessionMessageDraft" : "",
+  "sessionSchemaDraft" : "",
+  "sessionTimeoutOption" : "untilContextWindowExhausted"
+}

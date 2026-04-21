@@ -53,18 +53,19 @@ chmod +x ./scripts/build_release_macos.sh
 Ad-hoc signed local artifacts:
 
 ```bash
-APP_VERSION=0.1.0 APP_BUILD_NUMBER=1 ./scripts/build_release_macos.sh
+APP_VERSION=0.1.1 APP_BUILD_NUMBER=1 ./scripts/build_release_macos.sh
 ```
 
 Developer ID signed + notarized artifacts:
 
 ```bash
-APP_VERSION=0.1.0 \
+APP_VERSION=0.1.1 \
 APP_BUILD_NUMBER=1 \
 SIGN_IDENTITY="Developer ID Application: <Your Name> (<TEAMID>)" \
 NOTARY_KEYCHAIN_PROFILE="<your-notarytool-profile>" \
 ./scripts/build_release_macos.sh
 ```
 
-Release notes for `0.1.0`:
-- `docs/releases/0.1.0.md`
+Release notes for `0.1.1`:
+- `docs/releases/0.1.1.md`
+- `docs/sample/noun-collection-sample.json` (article sample asset)

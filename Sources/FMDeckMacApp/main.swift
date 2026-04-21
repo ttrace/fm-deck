@@ -139,6 +139,9 @@ struct FMDeckMacAppEntry: App {
             }
             CommandMenu("Deck") {
                 Menu("New Card") {
+                    Button("Schema Card") {
+                        addStandaloneCard(type: .schema, at: playmatCenterCanvasPoint())
+                    }
                     Button("Session Card") {
                         addStandaloneCard(type: .session, at: playmatCenterCanvasPoint())
                     }
@@ -504,9 +507,9 @@ struct FMDeckMacAppEntry: App {
                                 title: dynamicCardTitle(card.type),
                                 deckID: dynamicCardValue(id: cardID, keyPath: \.deckID, defaultValue: card.deckID),
                                 selectionStyle: selectionStyle(for: .dynamic(cardID)),
-                                isRunning: false,
-                                runStartedAt: nil,
-                                lastRunDuration: nil,
+                                isRunning: dynamicCardValue(id: cardID, keyPath: \.sessionRunStartedAt, defaultValue: nil) != nil,
+                                runStartedAt: dynamicCardValue(id: cardID, keyPath: \.sessionRunStartedAt, defaultValue: nil),
+                                lastRunDuration: dynamicCardValue(id: cardID, keyPath: \.sessionLastRunDuration, defaultValue: nil),
                                 timeoutOption: $sessionTimeoutOption,
                                 customTimeoutSeconds: $sessionCustomTimeoutSeconds,
                                 messageValue: bindingForDynamicCardField(id: cardID, keyPath: \.sessionMessage, defaultValue: ""),
@@ -551,6 +554,43 @@ struct FMDeckMacAppEntry: App {
                                 }
                             )
                             .frame(width: sessionCardSize.width, height: sessionCardSize.height)
+                            .position(dynamicCardValue(id: cardID, keyPath: \.position, defaultValue: card.position))
+                            .gesture(dynamicCardDragGesture(cardID: cardID), including: .gesture)
+                            .onTapGesture { handleCardTap(.dynamic(cardID)) }
+                        } else if card.type == .schema {
+                            InputPayloadCard(
+                                title: dynamicCardTitle(card.type),
+                                deckID: dynamicCardValue(id: cardID, keyPath: \.deckID, defaultValue: card.deckID),
+                                selectionStyle: selectionStyle(for: .dynamic(cardID)),
+                                fields: $schemaFieldDefinitions,
+                                onLoadJSON: importSchemaJSONFromPanel,
+                                showInputPort: false,
+                                showOutputPort: true,
+                                style: .schema,
+                                headerSymbolNames: ["curlybraces.square"],
+                                useSchemaModelerLayout: true,
+                                inputPortTint: .teal,
+                                outputPortTint: .teal,
+                                outputPortLabel: "schema",
+                                onOutputPortPositionChanged: { point in
+                                    outputPortPointOverrides[.dynamic(cardID)] = viewToCanvas(point: point)
+                                },
+                                onOutputPortDragChanged: { value in
+                                    beginOrUpdateConnectionDrag(
+                                        anchor: .source(.dynamic(cardID)),
+                                        dragValue: value,
+                                        cardSize: cardSize
+                                    )
+                                },
+                                onOutputPortDragEnded: { value in
+                                    endConnectionDrag(
+                                        anchor: .source(.dynamic(cardID)),
+                                        dragValue: value,
+                                        cardSize: cardSize
+                                    )
+                                }
+                            )
+                            .frame(width: schemaCardSize.width, height: schemaCardSize.height)
                             .position(dynamicCardValue(id: cardID, keyPath: \.position, defaultValue: card.position))
                             .gesture(dynamicCardDragGesture(cardID: cardID), including: .gesture)
                             .onTapGesture { handleCardTap(.dynamic(cardID)) }
@@ -645,6 +685,9 @@ struct FMDeckMacAppEntry: App {
             .simultaneousGesture(playmatMagnificationGesture())
             .contextMenu {
                 Menu("New Card") {
+                    Button("Schema Card") {
+                        addStandaloneCard(type: .schema, at: playmatCenterCanvasPoint())
+                    }
                     Button("Session Card") {
                         addStandaloneCard(type: .session, at: playmatCenterCanvasPoint())
                     }
@@ -713,6 +756,7 @@ struct FMDeckMacAppEntry: App {
             HStack(spacing: 8) {
                 handActionButton(symbol: "stop.fill", title: "stop", action: stopPipeline, isDisabled: !isPipelineRunning)
                 handActionButton(symbol: "play.fill", title: "run", action: runPipeline, isDisabled: isPipelineRunning)
+                handActionButton(symbol: "trash", title: "delete", action: deleteSelectedCards)
             }
             .padding(.trailing, 2)
 
@@ -1763,6 +1807,8 @@ struct FMDeckMacAppEntry: App {
         case .dynamic(let id):
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return }
             switch card.type {
+            case .schema:
+                selectedNode = .schema
             case .session:
                 selectedNode = .fm
             case .router:
@@ -1910,6 +1956,8 @@ struct FMDeckMacAppEntry: App {
 
     private func dynamicCardStyle(_ type: DynamicCardType) -> DeckNodeCardStyle {
         switch type {
+        case .schema:
+            return .schema
         case .session:
             return .session
         case .router:
@@ -1923,6 +1971,8 @@ struct FMDeckMacAppEntry: App {
 
     private func dynamicCardTitle(_ type: DynamicCardType) -> String {
         switch type {
+        case .schema:
+            return "Schema Card"
         case .session:
             return "Session Card"
         case .router:
@@ -1936,6 +1986,8 @@ struct FMDeckMacAppEntry: App {
 
     private func dynamicCardContent(_ card: DynamicCard) -> String {
         switch card.type {
+        case .schema:
+            return "schema blueprint"
         case .session:
             return "dynamic session"
         case .router:
@@ -1949,6 +2001,8 @@ struct FMDeckMacAppEntry: App {
 
     private func dynamicOutputPortLabel(_ type: DynamicCardType) -> String {
         switch type {
+        case .schema:
+            return "schema"
         case .session:
             return "result"
         case .router:
@@ -2231,20 +2285,20 @@ struct FMDeckMacAppEntry: App {
     }
 
     private func availableCardTypesForPendingConnection() -> [DynamicCardType] {
-        guard let pendingConnection else { return [.session, .router, .merge, .constant] }
+        guard let pendingConnection else { return [.schema, .session, .router, .merge, .constant] }
         switch pendingConnection.anchor {
         case .source:
-            return [.session, .router, .merge, .constant]
+            return [.schema, .session, .router, .merge, .constant]
         case .target(let target):
             switch target.normalizedPort {
             case .prompt:
                 return [.constant]
             case .schema:
-                return []
+                return [.schema]
             case .default, .input:
-                return [.session, .router, .merge, .constant]
+                return [.schema, .session, .router, .merge, .constant]
             case .merge:
-                return [.session, .router, .merge, .constant]
+                return [.schema, .session, .router, .merge, .constant]
             }
         }
     }
@@ -2323,12 +2377,23 @@ struct FMDeckMacAppEntry: App {
 
     private func isConnectionAllowed(source: ConnectionSource, target: ConnectionTarget) -> Bool {
         if isSessionSchemaTarget(target) {
-            return source == .fixed(.schema)
+            return isSchemaSource(source)
         }
-        if source == .fixed(.schema) {
+        if isSchemaSource(source) {
             return false
         }
         return true
+    }
+
+    private func isSchemaSource(_ source: ConnectionSource) -> Bool {
+        if source == .fixed(.schema) {
+            return true
+        }
+        if case .dynamic(let id) = source,
+           dynamicCards.first(where: { $0.id == id })?.type == .schema {
+            return true
+        }
+        return false
     }
 
     private func isSessionSchemaTarget(_ target: ConnectionTarget) -> Bool {
@@ -2510,6 +2575,8 @@ struct FMDeckMacAppEntry: App {
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return false }
             let port = normalizedDynamicInputPort(normalizedPort, for: card)
             switch card.type {
+            case .schema:
+                return false
             case .constant:
                 return false
             case .session:
@@ -2543,7 +2610,7 @@ struct FMDeckMacAppEntry: App {
             switch card.type {
             case .constant:
                 return card.constantPayloadType
-            case .session, .router, .merge:
+            case .schema, .session, .router, .merge:
                 return .object
             }
         }
@@ -2570,6 +2637,8 @@ struct FMDeckMacAppEntry: App {
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
             let port = normalizedDynamicInputPort(target.normalizedPort, for: card)
             switch card.type {
+            case .schema:
+                return nil
             case .constant:
                 return nil
             case .session:
@@ -2606,7 +2675,7 @@ struct FMDeckMacAppEntry: App {
     }
 
     private func isSchemaFlow(_ connection: DynamicConnection) -> Bool {
-        if connection.source == .fixed(.schema) {
+        if isSchemaSource(connection.source) {
             return true
         }
         if connection.target == .fixed(.fm, port: .schema) {
@@ -2650,6 +2719,9 @@ struct FMDeckMacAppEntry: App {
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
             if card.type == .constant {
                 return constantCardSize()
+            }
+            if card.type == .schema {
+                return schemaCardSizeForFieldCount(schemaFieldDefinitions.count)
             }
             if card.type == .session {
                 return sessionCardSize()
@@ -2851,11 +2923,14 @@ struct FMDeckMacAppEntry: App {
         pipelineTask?.cancel()
         isPipelineRunning = true
         pipelineTimedOut = false
-        sessionRunStartedAt = Date()
+        sessionRunStartedAt = nil
         sessionLastRunDuration = nil
+        for index in dynamicCards.indices where dynamicCards[index].type == .session {
+            dynamicCards[index].sessionRunStartedAt = nil
+            dynamicCards[index].sessionLastRunDuration = nil
+        }
         let timeoutSeconds = effectiveSessionTimeoutSeconds()
         pipelineTask = Task { @MainActor in
-            let startedAt = sessionRunStartedAt ?? Date()
             let timeoutTask: Task<Void, Never>? = timeoutSeconds.map { seconds in
                 Task { @MainActor in
                     let nanos = UInt64(max(0.1, seconds) * 1_000_000_000)
@@ -2883,8 +2958,6 @@ struct FMDeckMacAppEntry: App {
                 showAlert(title: "Run Failed", message: error.localizedDescription)
             }
             timeoutTask?.cancel()
-            sessionLastRunDuration = Date().timeIntervalSince(startedAt)
-            sessionRunStartedAt = nil
             isPipelineRunning = false
             pipelineTimedOut = false
             pipelineTask = nil
@@ -2923,6 +2996,11 @@ struct FMDeckMacAppEntry: App {
 
         var fixedSessionResult: [String: Any]? = nil
         var dynamicSessionResults: [UUID: [String: Any]] = [:]
+        let chainRunCount = try await executeSessionChainDuringRun(
+            model: model,
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults
+        )
         let outputSource = incomingSource(for: .fixed(.output)) ?? .fixed(.fm)
         guard let finalObject = try await resolveRuntimeObjectDuringRun(
             from: outputSource,
@@ -2935,7 +3013,107 @@ struct FMDeckMacAppEntry: App {
         guard let outputJSON = prettifiedJSONString(from: finalObject) else {
             throw PipelineRunError.outputEncodingFailed
         }
-        return (outputJSON, "run completed")
+        return (outputJSON, "run completed (\(chainRunCount) session\(chainRunCount == 1 ? "" : "s"))")
+    }
+
+    private func markDynamicSessionRunStarted(_ id: UUID, at startedAt: Date) {
+        guard let index = dynamicCards.firstIndex(where: { $0.id == id }) else { return }
+        dynamicCards[index].sessionRunStartedAt = startedAt
+        dynamicCards[index].sessionLastRunDuration = nil
+    }
+
+    private func markDynamicSessionRunFinished(_ id: UUID, startedAt: Date) {
+        guard let index = dynamicCards.firstIndex(where: { $0.id == id }) else { return }
+        dynamicCards[index].sessionRunStartedAt = nil
+        dynamicCards[index].sessionLastRunDuration = Date().timeIntervalSince(startedAt)
+    }
+
+    private func markFixedSessionRunStarted(at startedAt: Date) {
+        sessionRunStartedAt = startedAt
+        sessionLastRunDuration = nil
+    }
+
+    private func markFixedSessionRunFinished(startedAt: Date) {
+        sessionRunStartedAt = nil
+        sessionLastRunDuration = Date().timeIntervalSince(startedAt)
+    }
+
+    @MainActor
+    private func executeSessionChainDuringRun(
+        model: SystemLanguageModel,
+        fixedSessionResult: inout [String: Any]?,
+        dynamicSessionResults: inout [UUID: [String: Any]]
+    ) async throws -> Int {
+        var visited: Set<ConnectionSource> = []
+        var runCount = 0
+        try await runSessionChainNodeDuringRun(
+            source: .fixed(.fm),
+            model: model,
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults,
+            visited: &visited,
+            runCount: &runCount
+        )
+        return runCount
+    }
+
+    @MainActor
+    private func runSessionChainNodeDuringRun(
+        source: ConnectionSource,
+        model: SystemLanguageModel,
+        fixedSessionResult: inout [String: Any]?,
+        dynamicSessionResults: inout [UUID: [String: Any]],
+        visited: inout Set<ConnectionSource>,
+        runCount: inout Int
+    ) async throws {
+        guard visited.insert(source).inserted else { return }
+        guard isSessionSource(source) else { return }
+        guard hasSessionInputConnection(for: source) else { return }
+
+        guard try await resolveRuntimeObjectDuringRun(
+            from: source,
+            model: model,
+            fixedSessionResult: &fixedSessionResult,
+            dynamicSessionResults: &dynamicSessionResults
+        ) != nil else { return }
+        runCount += 1
+
+        for downstream in downstreamSessionSources(from: source) {
+            try await runSessionChainNodeDuringRun(
+                source: downstream,
+                model: model,
+                fixedSessionResult: &fixedSessionResult,
+                dynamicSessionResults: &dynamicSessionResults,
+                visited: &visited,
+                runCount: &runCount
+            )
+        }
+    }
+
+    private func downstreamSessionSources(from source: ConnectionSource) -> [ConnectionSource] {
+        var seen: Set<UUID> = []
+        var targets: [ConnectionSource] = []
+        for connection in dynamicConnections where connection.source == source {
+            guard case .dynamic(let id) = connection.target.source else { continue }
+            guard dynamicCards.first(where: { $0.id == id })?.type == .session else { continue }
+            guard seen.insert(id).inserted else { continue }
+            targets.append(.dynamic(id))
+        }
+        return targets
+    }
+
+    private func isSessionSource(_ source: ConnectionSource) -> Bool {
+        switch source {
+        case .fixed(let node):
+            return node == .fm
+        case .dynamic(let id):
+            return dynamicCards.first(where: { $0.id == id })?.type == .session
+        }
+    }
+
+    private func hasSessionInputConnection(for source: ConnectionSource) -> Bool {
+        incomingSource(for: ConnectionTarget(source: source, port: .input)) != nil
+            || incomingSource(for: ConnectionTarget(source: source, port: .default)) != nil
     }
 
     private func runSession(
@@ -2957,6 +3135,7 @@ struct FMDeckMacAppEntry: App {
         return ["message": response.content]
     }
 
+    @MainActor
     private func resolveSessionPromptTextDuringRun(
         targetSource: ConnectionSource,
         fallbackText: String,
@@ -2977,6 +3156,7 @@ struct FMDeckMacAppEntry: App {
         return fallbackText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    @MainActor
     private func resolveSessionMessageTextDuringRun(
         targetSource: ConnectionSource,
         fallbackText: String,
@@ -3009,6 +3189,7 @@ struct FMDeckMacAppEntry: App {
         return ""
     }
 
+    @MainActor
     private func resolveTextInputDuringRun(
         from source: ConnectionSource,
         preferredKeys: [String],
@@ -3044,6 +3225,7 @@ struct FMDeckMacAppEntry: App {
         return try makeGenerationSchema(from: schemaFieldDefinitions)
     }
 
+    @MainActor
     private func resolveRuntimeObjectDuringRun(
         from source: ConnectionSource,
         model: SystemLanguageModel,
@@ -3063,6 +3245,12 @@ struct FMDeckMacAppEntry: App {
             case .fm:
                 if let cached = fixedSessionResult {
                     return cached
+                }
+                guard hasSessionInputConnection(for: .fixed(.fm)) else { return nil }
+                let startedAt = Date()
+                markFixedSessionRunStarted(at: startedAt)
+                defer {
+                    markFixedSessionRunFinished(startedAt: startedAt)
                 }
                 let promptText = try await resolveSessionPromptTextDuringRun(
                     targetSource: .fixed(.fm),
@@ -3117,12 +3305,20 @@ struct FMDeckMacAppEntry: App {
         case .dynamic(let id):
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
             switch card.type {
+            case .schema:
+                return payloadSchemaJSONObject()
             case .constant:
                 let key = card.constantName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "value" : card.constantName
                 return [key: convertPayloadValue(type: card.constantPayloadType, rawText: card.constantValue)]
             case .session:
                 if let cached = dynamicSessionResults[id] {
                     return cached
+                }
+                guard hasSessionInputConnection(for: .dynamic(id)) else { return nil }
+                let startedAt = Date()
+                markDynamicSessionRunStarted(id, at: startedAt)
+                defer {
+                    markDynamicSessionRunFinished(id, startedAt: startedAt)
                 }
                 let promptText = try await resolveSessionPromptTextDuringRun(
                     targetSource: .dynamic(id),
@@ -3290,6 +3486,8 @@ struct FMDeckMacAppEntry: App {
         case .dynamic(let id):
             guard let card = dynamicCards.first(where: { $0.id == id }) else { return nil }
             switch card.type {
+            case .schema:
+                return payloadSchemaJSONObject()
             case .constant:
                 let key = card.constantName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "value" : card.constantName
                 return [key: convertPayloadValue(type: card.constantPayloadType, rawText: card.constantValue)]
@@ -3703,6 +3901,7 @@ private struct DeckIOMessage: Identifiable {
 }
 
 private enum DynamicCardType: String, Codable {
+    case schema
     case session
     case router
     case merge
@@ -3722,6 +3921,8 @@ private struct DynamicCard: Identifiable, Codable {
     var sessionMessage: String
     var sessionSchema: String
     var sessionPrompt: String
+    var sessionRunStartedAt: Date?
+    var sessionLastRunDuration: TimeInterval?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -3751,6 +3952,8 @@ private struct DynamicCard: Identifiable, Codable {
         self.sessionMessage = ""
         self.sessionSchema = ""
         self.sessionPrompt = ""
+        self.sessionRunStartedAt = nil
+        self.sessionLastRunDuration = nil
     }
 
     init(from decoder: Decoder) throws {
@@ -3767,6 +3970,8 @@ private struct DynamicCard: Identifiable, Codable {
         sessionMessage = try container.decodeIfPresent(String.self, forKey: .sessionMessage) ?? ""
         sessionSchema = try container.decodeIfPresent(String.self, forKey: .sessionSchema) ?? ""
         sessionPrompt = try container.decodeIfPresent(String.self, forKey: .sessionPrompt) ?? ""
+        sessionRunStartedAt = nil
+        sessionLastRunDuration = nil
     }
 
     var position: CGPoint {
@@ -4792,7 +4997,7 @@ private struct SessionDeckNodeCard: View {
                             onInputPortPositionChanged?(port, point)
                         }
                     )
-                    .offset(x: -7)
+                    .offset(x: -19)
                     .highPriorityGesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .named(playmatCoordinateSpaceName))
                             .onChanged { dragValue in
